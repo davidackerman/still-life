@@ -4,6 +4,7 @@ Grammar (case-insensitive; the earliest valid command anywhere in the text wins)
 
     glider x,y [ne|nw|se|sw]     default direction se
     block x,y | blinker x,y | rpent x,y | acorn x,y
+    eheptomino x,y | multum x,y | hook x,y | herschel x,y   the race Short's shapes (RACE_PICKS)
     cells x,y x,y ...            1 to 25 cells
     random x,y                   a 5x5 random patch (below), its top-left at x,y
 
@@ -55,6 +56,11 @@ live cells, about 12 of the 25). A comment that says black but names none
 (a plain message's patch, or "cells") adds cells as usual, so nobody erases by
 accident or a 25-cell swath of their choosing at once.
 (admission also lets each person land one eraser per generation.)
+
+A short comment that is just a pick, one number 1 to 4 and no other number or
+pattern name ("2", "I said 3!", "number 4 pink", "#1"), hatches that shape of the
+latest race Short (RACE_PICKS, in its tiles' order) at the comment's spot (x, y)
+above: the Shorts ask "Comment 1, 2, 3 or 4." and the guess is the move.
 """
 
 from __future__ import annotations
@@ -69,7 +75,7 @@ MAX_CELLS = 25
 _COORD = r"([0-9]+)\s*,\s*([0-9]+)"
 _PATTERN_COORD = r"(?:\(\s*)?([0-9]+)\s*(?:,|\.|x|×|\s)\s*([0-9]+)(?:\s*\))?"  # "15,15", "15x15", "15 15", "15.15", "(15, 15)"
 _PATTERN_RE = re.compile(
-    rf"\b(glider|block|blinker|rpent|acorn)\s+{_PATTERN_COORD}(?:\s+(ne|nw|se|sw)\b)?",
+    rf"\b(glider|block|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+{_PATTERN_COORD}(?:\s+(ne|nw|se|sw)\b)?",
     re.IGNORECASE | re.ASCII,
 )
 # "random 46 56", "random at 46,56", "random 5x5 at 46,56" (the move list's words); "random 5x5" alone is no spot
@@ -87,6 +93,12 @@ _COLOR_RE = re.compile(rf"\b({'|'.join(COLORS)})\b", re.IGNORECASE | re.ASCII)
 ERASE = "black"  # with a named pattern: its cells die instead (Command.erase)
 ERASERS = ("glider", "block", "blinker", "rpent", "acorn")  # what "black" works with, and "random" said in words (not cells)
 _RANDOM_WORD_RE = re.compile(r"\brandom\b", re.IGNORECASE | re.ASCII)
+# What "1".."4" hatch: the latest race Short's shapes, in its tiles' order (life.PATTERNS). A new race: change this.
+RACE_PICKS = ("eheptomino", "multum", "hook", "herschel")
+_PICK_TOKEN_RE = re.compile(r"[a-z]+|[0-9]+", re.IGNORECASE | re.ASCII)
+_ANY_NAME_RE = re.compile(r"\b(glider|block|blinker|rpent|acorn|eheptomino|multum|hook|herschel|random|cells)\b",
+                          re.IGNORECASE | re.ASCII)
+MAX_PICK_WORDS = 6
 _ERASE_RE = re.compile(rf"\b{ERASE}\b", re.IGNORECASE | re.ASCII)
 MAX_DELAY_S = 24 * 3600  # a move can be scheduled up to a day ahead
 _DELAY_RE = re.compile(r"\b(?:in\s+)?([0-9]{1,4})\s*(hours?|hrs?|h|minutes?|mins?|m)\b", re.IGNORECASE | re.ASCII)
@@ -168,6 +180,24 @@ def bare_pattern(comment_id: str, text: str, shape=(life.H, life.W), at: tuple[i
     return Command(kind, _norm(life.place(life.PATTERNS[kind], x, y, shape)), f"{kind} {x},{y}")
 
 
+def pick(text: str) -> str | None:
+    """The race shape a comment picks: a lone 1..4 in a short comment with no other number or pattern name, or None."""
+    words = _PICK_TOKEN_RE.findall(text)
+    nums = [w for w in words if w.isdigit()]
+    if len(words) > MAX_PICK_WORDS or len(nums) != 1 or nums[0] not in ("1", "2", "3", "4") or _ANY_NAME_RE.search(text):
+        return None
+    return RACE_PICKS[int(nums[0]) - 1]
+
+
+def picked(comment_id: str, text: str, shape=(life.H, life.W)) -> Command | None:
+    """The picked race shape (pick), at the comment's spot, or None."""
+    kind = pick(text)
+    if kind is None:
+        return None
+    x, y = _spot(comment_id, text, shape)[:2]
+    return Command(kind, _norm(life.place(life.PATTERNS[kind], x, y, shape)), f"{kind} {x},{y}")
+
+
 def random_patch(comment_id: str, text: str, shape=(life.H, life.W), at: tuple[int, int] | None = None) -> Command:
     """The comment's 5x5 random patch, at its spot or at `at` ("random x,y")."""
     x, y, d = _spot(comment_id, text, shape)
@@ -191,7 +221,8 @@ def parse(comment_id: str, text: str, shape=(life.H, life.W)) -> Command:
         cmd = min(valid, key=lambda pc: pc[0])[1]
     else:  # no command: at the place it names, if any ("8, 56 red"), the pattern it names or its random patch
         at = place(words, shape)
-        cmd = bare_pattern(comment_id, words, shape, at) or random_patch(comment_id, text, shape, at=at)
+        cmd = (bare_pattern(comment_id, words, shape, at) or (picked(comment_id, words, shape) if at is None else None)
+               or random_patch(comment_id, text, shape, at=at))
     named = cmd.kind in ERASERS or (cmd.kind == "random" and _RANDOM_WORD_RE.search(words))
     if named and _ERASE_RE.search(words):  # only a pattern named in words erases: never by accident
         return replace(cmd, erase=True, delay_s=delay)

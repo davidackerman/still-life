@@ -248,3 +248,35 @@ def test_numbers_that_are_not_a_place_leave_it_at_the_comments_own_spot(text):
 def test_a_place_never_makes_an_eraser_of_a_plain_message():
     assert commands.parse("c", "glider black 8,56").erase and commands.parse("c", "glider black 8,56").desc == "glider 8,56 se"
     assert not commands.parse("c", "8,56 black").erase  # no pattern named: it adds cells, as before
+
+
+@pytest.mark.parametrize("text,kind", [("2", "multum"), ("I said 3!", "hook"), ("number 4 pink", "herschel"), ("#1", "eheptomino"),
+                                       ("  2  ", "multum"), ("i think 2 wins", "multum"), ("3 🔥", "hook")])
+def test_a_lone_pick_hatches_that_race_shape_at_the_comments_spot(text, kind):
+    c = commands.parse("c", text)
+    x, y = commands._spot("c", text, (life.H, life.W))[:2]
+    assert c.kind == kind and c.desc == f"{kind} {x},{y}" and set(c.cells) == at(kind, x, y)
+    assert len(c.cells) == 7 and not c.erase
+
+
+@pytest.mark.parametrize("text", ["5", "0", "12", "2 or 3", "2 and 3", "2,3", "acorn 2", "glider 2", "random 2", "8, 56",
+                                  "i think number 2 is going to win this one", "2 black", "in 2 hours"])
+def test_anything_else_with_a_number_is_not_a_pick(text):
+    c = commands.parse("c", text)
+    assert c.kind not in commands.RACE_PICKS or text == "2 black"
+    if text == "2 black":  # a pick, never an eraser
+        assert c.kind == "multum" and not c.erase
+
+
+def test_the_race_shapes_take_coordinates_like_the_other_patterns():
+    for kind in commands.RACE_PICKS:
+        c = commands.parse("c", f"{kind} 10,20")
+        assert c.kind == kind and c.desc == f"{kind} 10,20" and set(c.cells) == at(kind, 10, 20)
+
+
+def test_the_race_shapes_are_the_videos_seven_cell_shapes():
+    rows = {"eheptomino": ".OOO|OO..|.OO.", "multum": "...OOO|..O..O|.O....|O.....", "hook": ".OO.|.O..|O...|OOO.",
+            "herschel": "O..|OOO|O.O|..O"}
+    for kind, s in rows.items():
+        want = {(x, y) for y, r in enumerate(s.split("|")) for x, ch in enumerate(r) if ch == "O"}
+        assert set(life.PATTERNS[kind]) == want and len(want) == 7
