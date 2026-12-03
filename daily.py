@@ -90,7 +90,11 @@ def marker(world, day: int, at: int | None = None) -> str:
 
 
 def stream_title(world, day: int) -> str:
-    return f"This stream dies if nobody chats · Game of Life, Universe {world.universe_no}, Day {day}"
+    """The 24/7 stream's title. Dec 3, 2026 (the owner): an ambient, living-art framing to reach beyond the
+    13-17-year-old boys the countdowns drew; until then "This stream dies if nobody chats · Game of Life,
+    Universe N, Day D". Universe 1 keeps the plain day count; later ones say which universe."""
+    which = "" if world.universe_no == 1 else f"Universe {world.universe_no}, "
+    return f"A living world you can touch · say anything to plant a seed · Game of Life 24/7, {which}Day {day}"
 
 
 # Each slot's kind of Short, unless PLAN says otherwise: noon, the stranger (what one real

@@ -99,7 +99,7 @@ def test_live_posts_once_a_day_and_its_comments_count(d):
     assert "1 comment in the last 24 hours" in up["description"] and "still-life universe 1 day 1" in up["description"]
     assert "/live" in up["description"]  # the 24/7 stream
     assert "As of day 1, it" in up["description"] and "counts down live: https://youtu.be/MAIN" in up["description"]
-    assert yt.stream_titles == ["This stream dies if nobody chats · Game of Life, Universe 1, Day 1"]
+    assert yt.stream_titles == ["A living world you can touch · say anything to plant a seed · Game of Life 24/7, Day 1"]
     assert yt.posted[0][0] == "SHORT1"
     text = yt.posted[0][1]  # its status comment says it all from the start, not "will appear here in a few minutes"
     assert text != daily.PLACEHOLDER and "Latest moves" in text and "glider 10,10" in text and "updated" in text
@@ -232,7 +232,7 @@ def test_two_shorts_a_day_noon_and_8_pm(d):
     assert yt.notified == [True, True]  # both go out to subscribers
     s = state(d)
     assert s["daily"]["slot"] == 20 and s["config"]["extra_videos"] == ["SHORT1", "SHORT2"]
-    assert yt.stream_titles == ["This stream dies if nobody chats · Game of Life, Universe 1, Day 1"]  # once a day
+    assert yt.stream_titles == ["A living world you can touch · say anything to plant a seed · Game of Life 24/7, Day 1"]  # once a day
     tick.run(d, LAUNCH + 15 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live",
              render_short=fake_render(calls))  # 10 PM
     assert len(yt.uploads) == 2
@@ -256,7 +256,7 @@ def test_one_short_a_day_at_8_pm(d, monkeypatch):
     assert "in the last 24 hours" in only["description"]
     assert "still-life universe 1 day 1 slot 20" in only["description"]  # the marker a hand-made Short carries
     assert yt.notified == [True] and state(d)["daily"]["slot"] == 20
-    assert yt.stream_titles == ["This stream dies if nobody chats · Game of Life, Universe 1, Day 1"]
+    assert yt.stream_titles == ["A living world you can touch · say anything to plant a seed · Game of Life 24/7, Day 1"]
 
 
 def test_a_record_from_before_the_slots_counts_as_the_first_slot():
