@@ -538,6 +538,20 @@ class YouTube:
                 return it["snippet"]["resourceId"]["videoId"]
         return None
 
+    def status_comment_on(self, video_id: str) -> str | None:
+        """The ID of our own status comment on a video if it has one already (posted by hand right after a hand
+        upload, so it can be pinned at once), or None. Its first page of threads, newest first: 1 unit."""
+        import render
+
+        self.quota.spend(COST["commentThreads.list"], critical=True)
+        items = self.service.commentThreads().list(part="snippet", videoId=video_id, order="time", maxResults=100,
+                                                   textFormat="plainText").execute().get("items", [])
+        for it in items:
+            c = comment_from_thread(it)
+            if c.by_owner and any(m.lower() in c.text.lower() for m in render.PINNED_MARKERS):
+                return c.id
+        return None
+
     def post_comment(self, video_id: str, text: str) -> str:
         self.quota.spend(COST["commentThreads.insert"], critical=True)
         r = self.service.commentThreads().insert(part="snippet", body={"snippet": {

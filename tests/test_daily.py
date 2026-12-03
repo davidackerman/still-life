@@ -404,3 +404,17 @@ def test_a_hand_upload_adopted_before_its_slot_run_is_read_at_once_and_that_run_
     assert [v for v, _ in yt.posted].count("EARLY1") == 1  # its status comment, once
     tick.run(d, LAUNCH + 35.3 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")
     assert len(yt.uploads) == 1 and [v for v, _ in yt.posted].count("EARLY1") == 1  # that slot is done
+
+
+def test_a_hand_uploads_status_comment_posted_by_hand_is_not_posted_again(d, monkeypatch):
+    yt = DailyYT()
+    yt.find_upload = lambda marker: "HAND1"  # uploaded by hand with today's marker
+    yt.status_comment_on = lambda vid: "UgHand" if vid == "HAND1" else None  # and its status comment posted by hand
+    ev = tick.run(d, LAUNCH + 11.2 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")
+    assert not yt.uploads and not yt.posted  # recorded, nothing posted twice
+    assert state(d)["config"]["extra_videos"] == ["HAND1"] and state(d)["daily"]["video"] == "HAND1"
+    assert not any("failed" in e.get("detail", "") for e in ev)
+    yt.status_comment_on = lambda vid: None  # without one, the slot run posts it as before
+    yt.find_upload = lambda marker: "HAND2"
+    tick.run(d, LAUNCH + 35.1 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")
+    assert [v for v, _ in yt.posted] == ["HAND2"]

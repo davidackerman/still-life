@@ -260,8 +260,13 @@ def maybe_post(world, store, yt, now: float, mode: str, render_short=None, out: 
     events = [{"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid}]
     store.save(world, events)  # recorded before anything else can fail: never posted twice
     try:
-        yt.post_comment(vid, first_status(world, now))
-        tip = "Its status comment is posted; the bot keeps it up to date."
+        # a hand upload's status comment may be up already (posted right after the upload, so it could be pinned
+        # at once): then not a second one; the bot reads that one as the Short's status comment and keeps it up
+        if getattr(yt, "status_comment_on", None) and yt.status_comment_on(vid):
+            tip = "Its status comment was posted by hand; the bot keeps that one up to date."
+        else:
+            yt.post_comment(vid, first_status(world, now))
+            tip = "Its status comment is posted; the bot keeps it up to date."
     except Exception as e:  # noqa: BLE001 - the Short still counts without it
         tip = f"Posting its status comment failed ({e!r}); the bot will pick up one you post by hand."
     if not evening and hasattr(yt, "set_stream_title"):  # the 24/7 stream's title counts the days too
