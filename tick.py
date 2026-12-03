@@ -55,11 +55,12 @@ COMMENTS_EVERY_S = 270  # the videos' comments: about every 5 minutes (runs come
 # world that has the Short adopted before it (the Day 17 noon one): video -> (that Short, its name on the live page)
 LATE_ADOPT = {"sadPXFjaqoE": ("b8ZdHhlw3X8", "the Day 17 evening Short")}
 LATE_ADOPT_MARK = "late-adopt-2026-11-25"
-# The same, early: the Day 18 evening Short (Nov 25), uploaded by hand at 5:52 PM, had comments within minutes, so it's
-# read from now on instead of from its 8 PM slot run. That run still finds it by its marker and only records it
-# (daily.py: it's adopted already), and posts its status comment.
-EARLY_ADOPT = {"4c769k-exvE": ("sadPXFjaqoE", "the Day 18 evening Short")}
-EARLY_ADOPT_MARK = "early-adopt-2026-11-25"
+# The same, early: a Short uploaded by hand ahead of its slot is read from now on instead of from its 8 PM slot run.
+# That run still finds it by its marker and only records it (daily.py: it's adopted already), and posts its status
+# comment unless one was posted by hand. The Day 18 evening Short (4c769k-exvE, Nov 25, mark early-adopt-2026-11-25)
+# was the first; now the Day 25 evening Short (Dec 2, uploaded 6:36 PM, a comment at 6:51 PM).
+EARLY_ADOPT = {"fNJ9G2-8cJ8": ("OsH5LuwzmjQ", "the Day 25 evening Short")}
+EARLY_ADOPT_MARK = "early-adopt-2026-12-02"
 
 
 def choose_extras(world, env_extras: list[str], now: float, mark: bool = True) -> tuple[list[str], set[str]]:
