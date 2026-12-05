@@ -107,6 +107,11 @@ REWIND_SOUND, REPLAY_SOUND = 0.15, 0.3  # their notes' level: they play many at 
 FADE_S = 0.6  # crossfade between generations
 TRAIL_STEPS = 8  # the newest tails fade on in 8 steps through a live generation (life.Trail)
 RIPPLE_S, TAG_S, GLOW_S = 3.0, 20, 600  # a new move: ripple, label (beside its cells, not on them), its cells lit
+# What a comment did, for two hours after it landed (as the live page draws it): the board replayed without it,
+# compared with the real one, and a dashed box that follows the difference, with its command beside it. The
+# newest EFFECT_MAX generations that had comments land close together (a burst spread over the board gets no box:
+# one box round cells far apart says nothing).
+EFFECT_GENS, EFFECT_MAX, EFFECT_NEAR = 60, 3, 24
 GHOST = (150, 156, 172)  # an eraser's shape ("glider 40,20 black"), outlined where its cells died, fading over GLOW_S
 SCREEN = (5, 6, 9)
 MUTED, LIGHT, WHITE = (125, 131, 145), (222, 225, 232), (255, 255, 255)
@@ -231,6 +236,7 @@ class Snapshot:
     comments_seen: dict = field(default_factory=dict)  # the bot's count: {"total", "day", "today"} (engine.count_comments)
     people: int = 0  # how many people have made a move, in all (len(state.json "scores"): a count, ids hashed)
     scheduled: list = field(default_factory=list)  # [(generation, command)]: moves scheduled for later, soonest first
+    effects_without: list = field(default_factory=list)  # [(gen, its injections, the universe without them)]: EFFECT_GENS
 
 
 def load(state_dir: str, after_seq: int | None = None, now: float | None = None) -> Snapshot:
@@ -260,7 +266,7 @@ def load(state_dir: str, after_seq: int | None = None, now: float | None = None)
                     snap.effects.setdefault((e["gen"], e["command"]), e)
     snap.checked = last_check(state_dir)
     snap.deaths = death_history(state_dir, u.flatline_gens)
-    snap.paint = live_paint(state_dir, u)
+    snap.paint, snap.effects_without = live_paint(state_dir, u)
     snap.trail = life.Trail(u.grid.shape, *life.LIVE_TRAIL)
     snap.trail.see(u.grid, u.generation, snap.paint)
     step(snap, now if now is not None else time.time())
@@ -274,24 +280,72 @@ def carry_trail(old: "life.Trail | None", snap: Snapshot) -> None:
         snap.trail.see(snap.u.grid, snap.u.generation, snap.paint)
 
 
-def live_paint(state_dir: str, u: Universe) -> np.ndarray | None:
+def live_paint(state_dir: str, u: Universe) -> tuple[np.ndarray | None, list]:
     """The colors on the live board, replayed from the log (the bot keeps no
-    paint: it is only how cells look). None while no move has asked for one."""
+    paint: it is only how cells look; None while no move has asked for one), and
+    what recent comments did (effects_without), from the same replay."""
     with open(os.path.join(state_dir, "log.jsonl"), encoding="utf-8") as f:
-        if '"color"' not in f.read():
-            return None
+        painted = '"color"' in f.read()
     import short
     t0 = time.monotonic()
     h = short.History(state_dir)
+    picks = effect_picks(h, u.generation)
+    if not painted and not picks:
+        return None, []
     r = h.fresh()
+    base = None
+    if picks:
+        h.goto(r, min(picks) - 1)
+        base = copy.deepcopy(r)
     h.goto(r, u.generation)
     if not np.array_equal(r.grid, u.grid):  # the log and the state disagree: show no paint rather than wrong paint
         log(f"paint: the replayed board differs from the state at gen {u.generation:,}")
-        return None
+        return None, []
     took = time.monotonic() - t0
     if took > 1.0:  # it replays every painted generation: if this grows, keep a checkpoint instead
         log(f"paint: replaying the log took {took:.1f} s")
-    return r.paint
+    try:
+        effects = effects_without(h, base, picks, u.generation) if picks else []
+    except Exception as e:  # noqa: BLE001 - only the boxes: the stream goes on without them
+        log(f"effects: {e!r}")
+        effects = []
+    return (r.paint if painted else None), effects
+
+
+def close_together(batch: list[dict], shape) -> bool:
+    """A generation's moves all new life, landing within EFFECT_NEAR cells of each other (on the torus)."""
+    if not batch or any(e.get("erase") or not e.get("cells") for e in batch):
+        return False
+    h, w = shape
+    cs = [centre_cells([tuple(c) for c in e["cells"]], shape) for e in batch]
+    return all(min(abs(a[0] - b[0]), w - abs(a[0] - b[0])) <= EFFECT_NEAR
+               and min(abs(a[1] - b[1]), h - abs(a[1] - b[1])) <= EFFECT_NEAR for a in cs for b in cs)
+
+
+def effect_picks(h, gen: int) -> list[int]:
+    """The newest EFFECT_MAX generations of the last EFFECT_GENS whose comments landed close together."""
+    shape = tuple(h.genesis["shape"])
+    return sorted((g for g, b in h.batches.items() if gen - EFFECT_GENS < g <= gen and close_together(b, shape)),
+                  reverse=True)[:EFFECT_MAX]
+
+
+def effects_without(h, base: Universe, picks: list[int], gen: int) -> list[tuple[int, list[dict], Universe]]:
+    """For each of `picks`, the universe from `base` (the board just before the first of them) as if that
+    generation's comments never landed (every other move still landing), at `gen`."""
+    from universe import move_input
+    later = sorted(g for g in h.batches if min(picks) <= g <= gen)
+    out = []
+    for g in picks:
+        u = copy.deepcopy(base)
+        u.paint = None  # (only the cells count here)
+        for x in later:
+            if x == g:
+                continue
+            u.advance_to(x)
+            u.inject([move_input(e) for e in h.batches[x]])
+        u.advance_to(gen)
+        out.append((g, h.batches[g], u))
+    return out
 
 
 def death_history(state_dir: str, flatline: int) -> list[tuple[int, int | None]]:
@@ -452,6 +506,9 @@ def step(snap: Snapshot, now: float) -> bool:
         snap.u.advance_to(target)
         if snap.trail is not None:  # a long jump (a restart): no tails across it
             snap.trail.see(snap.u.grid, snap.u.generation, snap.paint)
+    for _, _, w in snap.effects_without:  # the boards without each comment keep pace (no move lands between snapshots)
+        if w.generation < snap.u.generation:
+            w.advance_to(snap.u.generation)
     return True
 
 
@@ -1542,8 +1599,96 @@ class Screen:
         elif self.future:  # no move labels: nobody has commented in the future it shows
             self._future_banner(d, now, shape)
         elif cam is None:  # (up close, the labels would point at the whole board's places: none)
-            self._moves(d, now, shape)
+            self._moves(d, now, shape, avoid=self._effects(d, now, shape))
         return im
+
+    def _effect_boxes(self, shape):
+        """For the live board, once a generation: [(box (x0, y0, x1, y1) in board cells, None once it has spread
+        too far to box; its command; fade 1..0.3; where it landed (x, y); its cells; its generation)]."""
+        u = self.snap.u
+        key = (id(self.snap), u.generation)
+        if getattr(self, "_eff_key", None) == key:
+            return self._eff
+        h, w = shape
+        out = []
+        for g, batch, wo in self.snap.effects_without:
+            age = u.generation - g
+            if age >= EFFECT_GENS or wo.generation != u.generation or wo.grid.shape != u.grid.shape:
+                continue
+            diff = (u.grid > 0) != (wo.grid > 0)
+            ys, xs = np.nonzero(diff)
+            if not len(xs):  # nothing it did is left: no box to draw
+                continue
+            key_c = tuple(sorted(tuple(c) for e in batch for c in e["cells"]))
+            cx, cy = centre_cells(list(key_c), shape)
+            more = f" + {len(batch) - 1} more" if len(batch) > 1 else ""
+            label = f"{tidy(render.move_label(batch[0]))}{more}"
+            dx = (xs + 0.5 - cx + w / 2) % w - w / 2
+            dy = (ys + 0.5 - cy + h / 2) % h - h / 2
+            if dx.max() - dx.min() > w * 0.45 or dy.max() - dy.min() > h * 0.45:
+                out.append((None, f"{label} · rippling across the board", 1 - 0.7 * age / EFFECT_GENS, (cx, cy), key_c, g))
+                continue
+            box = (cx + dx.min() - 0.5, cy + dy.min() - 0.5, cx + dx.max() + 0.5, cy + dy.max() + 0.5)
+            out.append((box, label, 1 - 0.7 * age / EFFECT_GENS, (cx, cy), key_c, g))
+        self._eff_key, self._eff = key, out
+        return out
+
+    def _effects(self, d, now: float, shape) -> list[tuple]:
+        """What recent comments did: a dashed box following the difference each made, its command beside it
+        (not while the move's own new label shows). Returns the labels' rows, for the new moves' to avoid."""
+        boxes = self._effect_boxes(shape)
+        if not boxes:
+            return []
+        fresh = {c for t in self.tags if now - t.t0 < TAG_S for c in t.cells}
+        cell, left, top = geometry(shape)
+        h, w = shape
+        if self.look3d:
+            v = self.view(shape)
+            _, top_, bottom_ = self._box(shape)
+            lo_x, hi_x = v.area[0] + 8, v.area[2] - 8
+        else:
+            top_, bottom_ = top, top + h * cell
+            lo_x, hi_x = left, left + w * cell
+        placed: list[tuple] = []
+        f = font("bold", 16)
+
+        def to_px(pts):  # board cells (x, y) to frame pixels
+            pts = np.asarray(pts, float)
+            return v.at(pts) if self.look3d else np.stack([left + pts[:, 0] * cell, top + pts[:, 1] * cell], 1)
+
+        for box, label, fade, (cx, cy), cells, g in boxes:
+            label = f"{label} · {ago(now - self.snap.launch - g * self.snap.gen_seconds)}"
+            a = int(220 * max(0.2, fade))
+            if box is not None:
+                pad = 1.0
+                x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad
+                if x0 < 0 or y0 < 0 or x1 > w or y1 > h:  # past the board's edge (it wraps): clipped to it
+                    x0, y0, x1, y1 = max(0.0, x0), max(0.0, y0), min(float(w), x1), min(float(h), y1)
+                n = 24
+                edge = np.concatenate([np.stack([np.linspace(x0, x1, n), np.full(n, y0)], 1),
+                                       np.stack([np.full(n, x1), np.linspace(y0, y1, n)], 1),
+                                       np.stack([np.linspace(x1, x0, n), np.full(n, y1)], 1),
+                                       np.stack([np.full(n, x0), np.linspace(y1, y0, n)], 1)])
+                px = to_px(edge)
+                for k in range(0, len(px) - 1, 2):  # dashed: every other short segment
+                    d.line([tuple(px[k]), tuple(px[k + 1])], fill=(255, 255, 255, a), width=2)
+                bx0, by0 = float(px[:, 0].min()), float(px[:, 1].min())
+                bx1, by1 = float(px[:, 0].max()), float(px[:, 1].max())
+            else:
+                q = to_px([(cx, cy)])[0]
+                bx0 = bx1 = float(q[0])
+                by0 = by1 = float(q[1])
+            if fresh.intersection(cells):  # its own new label is up
+                continue
+            tw = d.textlength(label, font=f)
+            lx = min(max((bx0 + bx1) / 2 - tw / 2 - 8, lo_x + 4), hi_x - tw - 20)
+            ly = by1 + 6 if by1 + 32 < bottom_ else by0 - 30
+            ly = free_row(ly, lx, lx + tw + 16, placed, top_ + 4, bottom_ - 28)
+            placed.append((lx, lx + tw + 16, ly))
+            d.rounded_rectangle((lx, ly, lx + tw + 16, ly + 24), radius=6, fill=(5, 6, 9, int(a * 0.75)),
+                                outline=(255, 255, 255, a // 3))
+            d.text((lx + 8, ly + 12), label, font=f, fill=(255, 255, 255, a), anchor="lm")
+        return placed
 
     def _replay_y0(self, shape) -> int:
         """The replay banner's top: at the top of the board, or the bottom if a move landed up there."""

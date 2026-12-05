@@ -1001,3 +1001,39 @@ def test_the_prebuilder_starts_once_per_rewind_and_clears_old_ones(tmp_path, mon
     p.poll(slot - stream.PREBUILD_LEAD_S + 6)
     assert len(started) == 1 and started[0][-1] == str(int(slot)) and "--prebuild-rewind" in started[0]
     assert not (tmp_path / "rewind-100").exists()  # an old one, gone
+
+
+def test_what_a_comment_did_stays_boxed_for_two_hours_and_follows_the_difference(state_dir, monkeypatch):
+    snap = stream.load(state_dir, now=LAUNCH + 3700)
+    landed = {b[0]["command"].split()[0]: (g, wo) for g, b, wo in snap.effects_without}
+    assert set(landed) == {"glider", "random"}  # each landed alone, both under two hours ago
+    g, wo = landed["glider"]
+    assert wo.generation == snap.u.generation  # the board as if it never came, at the same generation
+    diff = (snap.u.grid > 0) != (wo.grid > 0)
+    assert diff.any()
+    screen = stream.Screen(snap)
+    h, w = snap.u.grid.shape
+    box, label = next((b[0], b[1]) for b in screen._effect_boxes((h, w)) if b[1].startswith("glider"))
+    ys, xs = np.nonzero(diff)  # every changed cell is inside the box (which may run past the board's edge)
+    assert all((x + 0.5 - box[0]) % w <= box[2] - box[0] and (y + 0.5 - box[1]) % h <= box[3] - box[1]
+               for x, y in zip(xs, ys))
+    for look in ("3d", "flat"):  # drawn in both looks, beside its command and how long ago
+        monkeypatch.setattr(stream, "LOOK", look)
+        s2 = stream.Screen(snap)
+        im = s2.compose(LAUNCH + 3700)
+        assert im.size == (stream.SW, stream.SH)
+    # the boards without each comment keep pace with the live one
+    screen.tick(LAUNCH + 3700 + 3 * 120)
+    assert all(w_.generation == screen.snap.u.generation for _, _, w_ in screen.snap.effects_without)
+    # two hours after it landed, its box is gone
+    screen.tick(LAUNCH + (g + stream.EFFECT_GENS) * 120 + 1)
+    assert not any(b[1].startswith("glider") for b in screen._effect_boxes((h, w)))
+
+
+def test_a_burst_of_comments_far_apart_gets_no_box():
+    near = [{"command": "acorn 10,10", "cells": [(10, 10), (11, 10)]}, {"command": "acorn 20,14", "cells": [(20, 14)]}]
+    far = [{"command": "acorn 10,10", "cells": [(10, 10)]}, {"command": "acorn 70,40", "cells": [(70, 40)]}]
+    wrap = [{"command": "block 1,1", "cells": [(1, 1)]}, {"command": "block 126,1", "cells": [(126, 1)]}]
+    eraser = [{"command": "block 1,1 black", "cells": [(1, 1)], "erase": True}]
+    assert stream.close_together(near, (72, 128)) and stream.close_together(wrap, (72, 128))
+    assert not stream.close_together(far, (72, 128)) and not stream.close_together(eraser, (72, 128))
