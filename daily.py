@@ -273,13 +273,16 @@ def maybe_post(world, store, yt, now: float, mode: str, render_short=None, out: 
             tip = "Its status comment is posted; the bot keeps it up to date."
     except Exception as e:  # noqa: BLE001 - the Short still counts without it
         tip = f"Posting its status comment failed ({e!r}); the bot will pick up one you post by hand."
+    retitle = ""
     if not evening and hasattr(yt, "set_stream_title"):  # the 24/7 stream's title counts the days too
-        try:
-            yt.set_stream_title(stream_title(world, day))
-        except Exception as e:  # noqa: BLE001 - only a title
-            tip += f" Retitling the live stream failed ({e!r})."
+        try:  # critical: once a day, 51 units, past the reads' reserve (at 8 PM the budget left only ~7,600: it failed
+            yt.set_stream_title(stream_title(world, day), critical=True)  # every night, and each failure opened an issue)
+        except Exception as e:  # noqa: BLE001 - only a title: noted in the log, never an alert on its own
+            retitle = f" Retitling the live stream failed ({e!r})."
     event = {"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid, "posted": True}
-    if LIVE_ALERTS or "failed" in tip:  # an issue (so an email) per Short only when asked for, or when something broke
+    if retitle:
+        event["note"] = retitle.strip()
+    if LIVE_ALERTS or "failed" in tip:  # an issue (so an email) per Short only when asked for, or when its status comment failed
         event["alert"] = f"📼 {name} Short is live: https://youtube.com/shorts/{vid}"
         event["detail"] = (f"Its comments now feed the universe. {tip}\n\nOptional, in Studio (the API can't): "
                            "set its Related video to the live stream (more of its viewers play there than "

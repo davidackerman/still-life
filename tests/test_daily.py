@@ -35,7 +35,7 @@ class DailyYT:
     def find_upload(self, marker):
         return self.existing.get(marker)
 
-    def set_stream_title(self, title):
+    def set_stream_title(self, title, critical=False):
         self.stream_titles.append(title)
         return "LIVE1"
 
@@ -418,3 +418,17 @@ def test_a_hand_uploads_status_comment_posted_by_hand_is_not_posted_again(d, mon
     yt.find_upload = lambda marker: "HAND2"
     tick.run(d, LAUNCH + 35.1 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")
     assert [v for v, _ in yt.posted] == ["HAND2"]
+
+
+def test_a_failed_stream_retitle_is_noted_but_opens_no_issue(d, monkeypatch):
+    monkeypatch.setattr(daily, "SLOTS_ET", ONE_A_DAY[0])
+    monkeypatch.setattr(daily, "NOTIFY_SLOTS", ONE_A_DAY[1])
+    yt, calls = DailyYT(), []
+
+    def no_quota(title, critical=False):
+        assert critical  # the daily retitle may spend past the reads' reserve
+        raise RuntimeError("QuotaExceeded")
+    yt.set_stream_title = no_quota
+    ev = tick.run(d, LAUNCH + 13.1 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live", render_short=fake_render(calls))
+    posted = [e for e in ev if e["type"] == "daily_short" and e.get("posted")]
+    assert posted and "alert" not in posted[0] and "Retitling the live stream failed" in posted[0]["note"]

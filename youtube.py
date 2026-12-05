@@ -434,10 +434,11 @@ class YouTube:
             body["description"] = desc
         self.service.videos().update(part="snippet", body={"id": self.video_id, "snippet": body}).execute()
 
-    def set_stream_title(self, title: str) -> str | None:
-        """Retitle the channel's broadcast that is live now. Its id, or None if nothing is live."""
+    def set_stream_title(self, title: str, critical: bool = False) -> str | None:
+        """Retitle the channel's broadcast that is live now. Its id, or None if nothing is live. `critical`: may spend
+        past the reads' hourly reserve (up to the hard cap), as the once-a-day retitle does."""
         validate_title(title)
-        self.quota.spend(COST["liveBroadcasts.list"] + COST["videos.list"])
+        self.quota.spend(COST["liveBroadcasts.list"] + COST["videos.list"], critical=critical)
         live = self.service.liveBroadcasts().list(part="id", broadcastStatus="active", broadcastType="all",
                                                   maxResults=5).execute().get("items", [])
         if not live:
@@ -448,7 +449,7 @@ class YouTube:
             return None
         body = writable_snippet(items[0]["snippet"])
         if body.get("title") != title:
-            self.quota.spend(COST["videos.update"])
+            self.quota.spend(COST["videos.update"], critical=critical)
             body["title"] = title
             self.service.videos().update(part="snippet", body={"id": vid, "snippet": body}).execute()
         return vid
