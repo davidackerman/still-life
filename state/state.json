@@ -9,7 +9,7 @@
    "2d59df70013a1611986f7c8fb776ad6a": 1796438470.0,
    "48f2657f0fd35790fbec63f65a3b493c": 1796430385.0,
    "4f70e7aff24e242117181c744cc8bd39": 1796437756.0,
-   "5120b26bbe6949f9a59f14a53922f5cf": 1796450320.877844,
+   "5120b26bbe6949f9a59f14a53922f5cf": 1796450396.498623,
    "512514d59a23bc078c729a8a2f916e52": 1796432480.939304,
    "8fc8a3419e6dba2eea02b97e7eb6e4d1": 1796436026.0,
    "980216d0edf37cadfb59f84eb5805a05": 1796232374.192546,
@@ -25,7 +25,8 @@
   },
   "per_gen": {
    "5120b26bbe6949f9a59f14a53922f5cf": {
-    "19466": 2
+    "19466": 2,
+    "19467": 1
    }
   },
   "queue": [],
@@ -90,6 +91,7 @@
    "be3949e3186e92518eb4d204e970da27": 1796433987.0,
    "c3c30bb3082087956f9c0e15c14b13e4": 1796431963.956923,
    "c56661d319363c062a8313f9ac8d8c61": 1796432479.496923,
+   "c637ff97af785438ea3014345f3fa260": 1796450396.498623,
    "c7f9b4fe6c313194244058d12f740156": 1796432248.478506,
    "ca2e16ab6a147219254b6fb916d93828": 1796232359.28103,
    "ca3ffda5d9253627ce321e633e39852d": 1796317127.805718,
@@ -117,13 +119,13 @@
  "chat": {
   "id": "KicKGFVDaDlvNWRHaGljek5jcTI5UXNSWjZwZxILSGZVcXpOSXlxOTA",
   "looked": 1794868714.0820858,
-  "token": "GJSS7vnKu5gDII-Y_5rLu5gD"
+  "token": "GL_V9Z3Lu5gDIKSp6qrLu5gD"
  },
  "comments_read_at": 1796450387.337326,
  "comments_seen": {
   "day": 28,
-  "today": 2,
-  "total": 2464
+  "today": 3,
+  "total": 2465
  },
  "config": {
   "extra_videos": [
@@ -243,8 +245,8 @@
   },
   "scores": {
    "5120b26bbe6949f9a59f14a53922f5cf": [
-    -55,
-    2
+    2046,
+    3
    ]
   },
   "whole": true
@@ -260,12 +262,12 @@
   "contest_by": null,
   "effects_backfilled": true,
   "forecast": {
-   "horizon": 49466,
+   "horizon": 49467,
    "key": [
-    19466,
+    19467,
     "ALIVE"
    ],
-   "stuck_gen": 21427
+   "stuck_gen": 23528
   },
   "highlight": [
    [
@@ -686,6 +688,10 @@
    ],
    [
     23,
+    38
+   ],
+   [
+    23,
     61
    ],
    [
@@ -707,6 +713,14 @@
    [
     24,
     9
+   ],
+   [
+    24,
+    36
+   ],
+   [
+    24,
+    38
    ],
    [
     24,
@@ -750,6 +764,10 @@
    ],
    [
     26,
+    37
+   ],
+   [
+    26,
     59
    ],
    [
@@ -758,7 +776,19 @@
    ],
    [
     27,
+    38
+   ],
+   [
+    27,
     59
+   ],
+   [
+    28,
+    38
+   ],
+   [
+    29,
+    38
    ],
    [
     34,
@@ -2336,27 +2366,27 @@
     "views": 1309
    }
   },
-  "pinned_core": "🟢 ALIVE · this video dies in ~3 days if nobody comments\nThe video is the explainer. The universe itself lives in this video's thumbnail, on the 24/7 live stream and on the live page (links at the bottom), and the title counts down to its death. Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).\n\nLatest moves (time it had left: before → after):\n• gen 19,466: acorn 108,17 yellow · 2d 7h → 3d 17h\n• gen 19,466: acorn 117,22 orange · 3d 19h → 2d 7h\n• gen 19,369: random 5x5 at 81,64 · 4d 4h → 3d 22h\n• gen 19,368: random 5x5 at 126,67 · 2d 10h → 4d 4h\n• gen 19,368: random 5x5 at 0,45 · 2d 12h → 2d 10h\n• gen 19,362: random 5x5 at 61,42 · 1d 22h → 2d 12h\n• gen 19,361: random 5x5 at 9,40 · 1d 23h → 1d 22h\n• gen 19,347: random 5x5 at 67,54 · 1d 18h → 1d 23h\n\n📺 Watch it live, 24/7, with sound, and see your comment land: https://www.youtube.com/channel/UCh9o5dGhiczNcq29QsRZ6pg/live\nRewind every move: davidackerman.github.io/still-life",
+  "pinned_core": "🟢 ALIVE · this video dies in ~6 days if nobody comments\nThe video is the explainer. The universe itself lives in this video's thumbnail, on the 24/7 live stream and on the live page (links at the bottom), and the title counts down to its death. Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).\n\nLatest moves (time it had left: before → after):\n• gen 19,467: acorn 23,36 red · 3d 17h → 6d 15h\n• gen 19,466: acorn 108,17 yellow · 2d 7h → 3d 17h\n• gen 19,466: acorn 117,22 orange · 3d 19h → 2d 7h\n• gen 19,369: random 5x5 at 81,64 · 4d 4h → 3d 22h\n• gen 19,368: random 5x5 at 126,67 · 2d 10h → 4d 4h\n• gen 19,368: random 5x5 at 0,45 · 2d 12h → 2d 10h\n• gen 19,362: random 5x5 at 61,42 · 1d 22h → 2d 12h\n• gen 19,361: random 5x5 at 9,40 · 1d 23h → 1d 22h\n\n📺 Watch it live, 24/7, with sound, and see your comment land: https://www.youtube.com/channel/UCh9o5dGhiczNcq29QsRZ6pg/live\nRewind every move: davidackerman.github.io/still-life",
   "pinned_suggest": "acorn 102,7 orange",
   "recent": [
+   "gen 19,467: acorn 23,36 red · 3d 17h → 6d 15h",
    "gen 19,466: acorn 108,17 yellow · 2d 7h → 3d 17h",
    "gen 19,466: acorn 117,22 orange · 3d 19h → 2d 7h",
    "gen 19,369: random 5x5 at 81,64 · 4d 4h → 3d 22h",
    "gen 19,368: random 5x5 at 126,67 · 2d 10h → 4d 4h",
    "gen 19,368: random 5x5 at 0,45 · 2d 12h → 2d 10h",
    "gen 19,362: random 5x5 at 61,42 · 1d 22h → 2d 12h",
-   "gen 19,361: random 5x5 at 9,40 · 1d 23h → 1d 22h",
-   "gen 19,347: random 5x5 at 67,54 · 1d 18h → 1d 23h"
+   "gen 19,361: random 5x5 at 9,40 · 1d 23h → 1d 22h"
   ],
   "recent_by": [
+   "chat:5120b26bbe6949f9a59f14a53922f5cf",
    "chat:5120b26bbe6949f9a59f14a53922f5cf",
    "chat:5120b26bbe6949f9a59f14a53922f5cf",
    "068ba3c8cf6076b5dc19c98759bd61d9",
    "ab1c76c64728f602fbd02acbb08602f0",
    "2d59df70013a1611986f7c8fb776ad6a",
    "4f70e7aff24e242117181c744cc8bd39",
-   "14cac3c3605ff1e31b632d6ee2e8c54c",
-   "8fc8a3419e6dba2eea02b97e7eb6e4d1"
+   "14cac3c3605ff1e31b632d6ee2e8c54c"
   ],
   "saves": 0
  },
@@ -2399,13 +2429,13 @@
  "format": 1,
  "last_changer": {
   "author": "5120b26bbe6949f9a59f14a53922f5cf",
-  "command": "acorn 108,17 yellow",
-  "comment": "27f579aa2997c41a50f8580d612bfb1a",
-  "gen": 19466
+  "command": "acorn 23,36 red",
+  "comment": "c637ff97af785438ea3014345f3fa260",
+  "gen": 19467
  },
  "log": {
-  "head": "e624af21e47a5b6ecf0196d0aa118b83f458abbce246f7a9e9fe1b40f42deb24",
-  "seq": 40417
+  "head": "c1c1aead5f0fc03c1be89692a59d960f4dba62b02a9391e0aaf6acd523f266bc",
+  "seq": 40424
  },
  "people_days": {
   "10": 309,
@@ -2437,7 +2467,7 @@
  },
  "quota": {
   "day": "2026-12-04",
-  "used": 9077
+  "used": 9087
  },
  "reply_counts": {
   "1129286fea3978c1b7c84499c47839f6": [
@@ -3124,8 +3154,8 @@
    1
   ],
   "5120b26bbe6949f9a59f14a53922f5cf": [
-   18434,
-   447
+   20535,
+   448
   ],
   "512514d59a23bc078c729a8a2f916e52": [
    192,
@@ -4410,9 +4440,9 @@
   "died_gen": null,
   "flatline_gens": 720,
   "generation": 19467,
-  "grid": "AAAAGAAAAAAAAAYAABAAAAAAABgAAAAAAAAJAAAAAAAAAAAAAAAAAAAABAAAAAAMDAAAAQAAAAAAAGYAAAAADAoAAAKAAAAAAABiQAAAAAAEAAACgAAAAAAAAcAAAAAAAAAAAQAAAMAAAAHAAAAAAAAAMAAAgADAAAAAGAAAAAAAADAAAUAAAAAAABgAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAUgAAAAAAAAAAAAAAAAAAAFQAAAAMAAAAAAAAAAAAAABMAAAAEgQAGAAAAAAAAAAAAAAADAwKAB3gAAAAAAAgAMAAABQACQAGYAAAAEAAUAAAAAAIAAYAAAAAAABAAJAAAAAAAAAAAwMAA7AAQABgwAAAAcAAAAWgAcAwAAAAASGAAAIgAAAJUAAAEAAMAAChgAACAgAAB1AAEAAAAAAAQAAAAeUAAAb6ABAAAAAAAAAAAACFAAAAAgAQAdgAAAAAAAAAAgAAAAAAAAAYAAAAAAAAAGAAAAAA4cAACAAAAAAAAABgAAAAAAAAAAAAAAAAGAAAAMAAAAAAAAAAAALAABgAAAPgAAAAACAAAAACIAAAAAADMAAAAAAgBgAAGAAAAMAABAAAAEAAIAkoAhBAAADGAAMAAACgAAAGCYARAYAABgADAAAAwcAAACGAEgGAAAABgAAAAAMgAAAADzAAAAAAAYAAAAADAIAAGT4YAAAAAAAAAAAACsCAAEEogAAAAAAAAAAAABDQgABBYEAAAAAAAAAAAAAJCA4cAA0AAQAAAAAAAEAACZAAAAAAAYeCAAAAAABBwATgIAEAAAJMbgAAAAAAQiAAACABAAADaCIAAAAAAAAQAAAgAQAAASI4AAAAAAAFAAAAAAAAAQAioAAAAAAABAAAAA4cAAKBRuAAAAAAAATAAAAAAAACgYAEAAAAAAADgAAAAAAAAQDgBAMAAAAAAAAMAAAABwAAYAQDAAAwAAAADAAAAAAAACAAAAAAMAAAAAAAAAAQQYAAAAAAAAAAAAAAAAAAEEJAAAAAAAAAACgAAAAAABBBgAAAAAAAAABBgAAAAAAAAAAAAAAAAAAAKUggAAAABwAAAAAAAAAAABD8IAAAAAAAABxwAAAAYAAAZAAAAAAAAAAAAAAAAGAABjAAAAAAAAAAAQAAAAAAMDYgAgAAAAAAAAEAAAAAAEgiFAaAAAAAwAABAwAAAABIHhQHwAAAAMAAAASAAAAAMCIIYWAAAAAAAAADAABwAABcBQBAAAAAAAAAAAAAAAABoAhAgAAAAAAAAEAAAQAAAHAIMAAQAAAAAACgAAEAAABoCIAAKGAAAAABIAABAAAAKDCAAChgAAAAAMAAAAAAABBNAAAQAAgAAAAAAAAAAAAAOAAcAAAUAAAAAAAAAAAAAAAAAAAAJAAAAAAAAAAIQAAAAAAAAB8AAAAAAAAACKAAAAAAAAABAAAAAAAAAAjAAAAAAAQAAQAAAAAAAAAAAAAAAAAEAAA",
-  "hash": "eba56b7eb95124d96308e8aaaa52026647c9a7955fd4010daec35d13fe595514",
-  "history_base": 19466,
+  "grid": "AAAAGAAAAAAAAAYAABAAAAAAABgAAAAAAAAJAAAAAAAAAAAAAAAAAAAABAAAAAAMDAAAAQAAAAAAAGYAAAAADAoAAAKAAAAAAABiQAAAAAAEAAACgAAAAAAAAcAAAAAAAAAAAQAAAMAAAAHAAAAAAAAAMAAAgADAAAAAGAAAAAAAADAAAUAAAAAAABgAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+AAAAAAAAAAAAAAAAAAAAUgAAAAAAAAAAAAAAAAAAAFQAAAAMAAAAAAAAAAAAAABMAAAAEgQAGAAAAAAAAAAAAAAADAwKAB3gAAAAAAAgAMAAABQACQAGYAAAAEAAUAAAAAAIAAYAAAAAAABAAJAAAAAAAAAAAwMAA7AAQABgwAAAAcAAAAWgAcAwAAAAASGAAAIgAAAJUAAAEAAMAAChgAACAgAAB1AAEAAAAAAAQAAAAeUAAAb6ABAAAAAAAAAAAACFAAAAAgAQAdgAAAAAAAAAAgAAAAAAAAAYAAAAAAAAAGAAAAAA4cAACAAAAAAAAABgAAAAAAAAAAAAAAAAGAAAAMAAAAAAAAAAAALAABgAAAPgAAAAACAAAAACIAAAAAADMAAAAAAgBgAAGAAAAMAABAAAAEAAIAkoAhBAAADGAAMAAACgAAAGCYARAYAABgADAAAAwcAAACGAEgGAAAABgAAAAAMgAAAADzAAAAAAAYAAAAADAIAAGT4YAAAAAAAAAAAACsCAAEEogAAgAAAAAAAAABDQgABBYEAACAAAAAAAAAAJCA4cAA0AAWcAAAAAAEAACZAAAAAAAYeCAAAAAABBwATgIAEAAAJMbgAAAAAAQiAAACABAAADaCIAAAAAAAAQAAAgAQAAASI4AAAAAAAFAAAAAAAAAQAioAAAAAAABAAAAA4cAAKBRuAAAAAAAATAAAAAAAACgYAEAAAAAAADgAAAAAAAAQDgBAMAAAAAAAAMAAAABwAAYAQDAAAwAAAADAAAAAAAACAAAAAAMAAAAAAAAAAQQYAAAAAAAAAAAAAAAAAAEEJAAAAAAAAAACgAAAAAABBBgAAAAAAAAABBgAAAAAAAAAAAAAAAAAAAKUggAAAABwAAAAAAAAAAABD8IAAAAAAAABxwAAAAYAAAZAAAAAAAAAAAAAAAAGAABjAAAAAAAAAAAQAAAAAAMDYgAgAAAAAAAAEAAAAAAEgiFAaAAAAAwAABAwAAAABIHhQHwAAAAMAAAASAAAAAMCIIYWAAAAAAAAADAABwAABcBQBAAAAAAAAAAAAAAAABoAhAgAAAAAAAAEAAAQAAAHAIMAAQAAAAAACgAAEAAABoCIAAKGAAAAABIAABAAAAKDCAAChgAAAAAMAAAAAAABBNAAAQAAgAAAAAAAAAAAAAOAAcAAAUAAAAAAAAAAAAAAAAAAAAJAAAAAAAAAAIQAAAAAAAAB8AAAAAAAAACKAAAAAAAAABAAAAAAAAAAjAAAAAAAQAAQAAAAAAAAAAAAAAAAAEAAA",
+  "hash": "a316449da3482f5274034cc217c9b316f0de060180e89b8177b859abef48802a",
+  "history_base": 19467,
   "phase": "ALIVE",
   "shape": [
    72,
