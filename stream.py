@@ -1250,6 +1250,7 @@ class Screen:
         if self.sound:
             playing = self.rewind or self.replay or self.future
             self.sound.set_phase(playing.u.phase if playing else self.snap.u.phase)
+            self.sound.set_board(playing.u.grid if playing else self.snap.u.grid)
 
     def panel(self) -> Snapshot:
         """What the column and the graph show: during a replay, the new snapshot

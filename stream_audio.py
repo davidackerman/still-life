@@ -9,6 +9,11 @@ made while the stream runs, one video frame's worth at a time.
   as the sweater Shorts), steady while it's alive, quicker when a comment has broken
   its loop, slower and lower while it's stuck; dying is one long fading tone
 - a very quiet fireplace under it all while it lives (the cozy sweater sound)
+- a melody: the board read like a music-box roll, one column a beat; the live cells in
+  that column pick its notes (in a major pentatonic, minor while it's stuck), so an
+  empty stretch rests and every birth or comment changes the tune a little; busier
+  boards and fresh comments add a harmony note and a grace note; now and then a soft
+  high twinkle, like snow. Quicker when a comment broke the loop, slower when stuck
 - underneath, a low bed of slow chords. While it's alive it drifts through a
   calm progression (a chord every CHORD_S, each fading into the next); stuck or
   contested, it moves within seconds to one darker chord and holds it
@@ -27,13 +32,16 @@ SR = ex.SR  # 48 kHz, as the Shorts
 LOW = [f / 2 for f in ex.NOTES[:6]]  # A2..A3, for deaths
 PULSE = {ALIVE: (1.0, 1.5, 0.05), CONTESTED: (1.08, 0.9, 0.055), FLATLINING: (0.8, 2.2, 0.05)}  # (needle pitch, gap s, level)
 FIRE_LEVEL, FIRE_S = 0.0024, 23.0  # the fireplace: a soft loop, made once
+BEAT = {ALIVE: 0.75, CONTESTED: 0.45, FLATLINING: 1.1}  # the melody's beat: two to each pair of needle clicks
+MAJOR, MINOR = (0, 2, 4, 7, 9), (0, 3, 5, 7, 10)  # pentatonics on A
+MELODY = 0.019  # a melody note's level (the harmony a little under it)
 PULSE_LEVEL = 0.5  # with DRIVE below: it never stops, but the owner wanted it a little more present
 # The bed: (root, the notes above it), in A like everything else.
-PROGRESSION = [  # alive: A maj9, F#m9, D maj9, E sus, and round again
-    (110.00, (164.81, 207.65, 246.94, 277.18)),
-    (92.50, (164.81, 207.65, 220.00, 277.18)),
+PROGRESSION = [  # alive, bright and wintery: A add9, E add9, F#m7, D maj9, and round again
+    (110.00, (164.81, 220.00, 246.94, 277.18)),
+    (82.41, (164.81, 207.65, 246.94, 369.99)),
+    (92.50, (164.81, 220.00, 277.18, 329.63)),
     (73.42, (185.00, 220.00, 277.18, 329.63)),
-    (82.41, (185.00, 220.00, 246.94, 277.18)),
 ]
 HOLD = {FLATLINING: (110.00, (164.81, 220.00, 261.63)),  # A minor: stuck in a loop
         CONTESTED: (110.00, (164.81, 220.00, 246.94))}  # A sus2: a comment broke the loop; undecided
@@ -62,6 +70,47 @@ class Soundtrack:
         self.last_chime = -SR
         self._notes: dict = {}
         self.fire = self._fire()
+        self.board: np.ndarray | None = None  # the board the melody reads (set_board)
+        self.beat_next, self.beat_k = int(0.6 * SR), 0
+        self.activity = 0.0  # 0..1: how busy the board has been lately (births, deaths, comments)
+
+    def set_board(self, grid: np.ndarray | None) -> None:
+        """The board the melody reads from now on (the live one, or the past while it replays)."""
+        self.board = grid
+
+    def _celesta(self, f: float):
+        return self._note(("cel", round(f, 2)), f, 1.8, 0.45, attack=0.004,
+                          harmonics=((1, 1.0), (2, 0.06), (4, 0.16), (6, 0.03)))
+
+    def _scale(self) -> list[float]:
+        steps = MINOR if self.phase == FLATLINING else MAJOR
+        return [440.0 * 2 ** ((st + 12 * o) / 12) for o in (-1, 0, 1) for st in steps]  # A3 .. G#6-ish, 15 notes
+
+    def _beat(self, at_s: float) -> None:
+        """One beat of the melody: the next column of the board."""
+        g = self.board
+        h, w = g.shape
+        col = self.beat_k % w
+        rows = np.nonzero(g[:, col])[0]
+        self.activity *= 0.97
+        if self.rng.random() < 0.06 + 0.1 * self.activity:  # a twinkle, like snow
+            sc = self._scale()
+            self._mix(self._celesta(sc[-1 - int(self.rng.integers(0, 3))]), 0.35 * MELODY, at_s + 0.5 * BEAT[self.phase],
+                      pan=float(self.rng.uniform(-0.8, 0.8)))
+        if not len(rows):
+            return  # an empty column: a rest
+        sc = self._scale()
+        def pitch(y):  # high on the board, high in pitch (the top 2/3 of the range for the tune)
+            return sc[5 + min(9, int((h - 1 - y) / h * 10))]
+        pan = col / max(1, w - 1) * 1.2 - 0.6
+        loud = MELODY * (0.75 + 0.5 * self.activity) * min(1.0, 0.6 + 0.1 * len(rows))
+        self._mix(self._celesta(pitch(rows.min())), loud, at_s, pan)
+        if len(rows) > 1 and self.activity > 0.25:  # busier: a harmony note under it
+            self._mix(self._celesta(sc[min(9, int((h - 1 - rows.max()) / h * 10))]), 0.6 * loud, at_s, pan)
+        if self.activity > 0.6:  # busier still: a grace note from the next column
+            nxt = np.nonzero(g[:, (col + 1) % w])[0]
+            if len(nxt):
+                self._mix(self._celesta(pitch(nxt.min())), 0.5 * loud, at_s + 0.5 * BEAT[self.phase], pan)
 
     def _fire(self) -> np.ndarray:
         """A fireplace, softly: low rumble and a few muffled pops, a seamless FIRE_S loop (stereo, unit level)."""
@@ -121,6 +170,9 @@ class Soundtrack:
         """Render every note once up front, so the first generation doesn't stutter."""
         for pitch, _, _ in PULSE.values():
             self._needles(pitch)
+        for o in (-1, 0, 1):  # the major tune (the minor one, while stuck, renders as it's first needed)
+            for st in MAJOR:
+                self._celesta(440.0 * 2 ** ((st + 12 * o) / 12))
         for f in ex.NOTES:
             self._note(("born", f), f, 2.0, 0.55)
         for f in LOW:
@@ -151,6 +203,7 @@ class Soundtrack:
         h, w = after.shape
         born = np.argwhere((after == 1) & (before == 0))
         died = np.argwhere((after == 0) & (before == 1))
+        self.activity = min(1.0, self.activity * 0.7 + (len(born) + len(died)) / (300.0 * max(1.0, 1 / max(gain, 1e-3))))
         self._voices(born, "born", ex.NOTES, 5, 0.035 * gain, 0.075 * gain, 0.05, h, w)
         self._voices(died, "died", LOW, 3, 0.03 * gain, 0.06 * gain, 0.19, h, w)  # a beat after the births
 
@@ -172,6 +225,7 @@ class Soundtrack:
         if start - self.t > 3 * SR:  # a burst: don't pile them up
             return
         self.last_chime = start
+        self.activity = min(1.0, self.activity + 0.35 * gain)  # a comment: the tune livens up
         pan = x / max(1, w - 1) * 1.4 - 0.7
         for j, f in enumerate(CHIME):
             self._mix(self._note(("chime", f), f, 2.5, 0.8), 0.04 * gain, (start - self.t) / SR + j * 0.09, pan)
@@ -236,6 +290,10 @@ class Soundtrack:
             self._mix((tick[0], tick[1]), amp * PULSE_LEVEL * 0.5, at, reverb=True)  # half into the room
             self._mix((tick[0], None), amp * PULSE_LEVEL / 0.75, at, reverb=False)  # and the needles themselves
             self.next_pulse += int(gap * SR)
+        while self.board is not None and self.phase in BEAT and self.beat_next < t0 + n:
+            self._beat((self.beat_next - t0) / SR)
+            self.beat_next += int(BEAT[self.phase] * SR)
+            self.beat_k += 1
         out = self.buf[:, :n].copy()
         self.buf[:, :-n] = self.buf[:, n:]
         self.buf[:, -n:] = 0

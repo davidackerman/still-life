@@ -1055,3 +1055,33 @@ def test_the_knit_look_draws_the_same_board_as_stitches(state_dir, monkeypatch):
     monkeypatch.setattr(stream, "LOOK", "knit")
     im = stream.Screen(snap).compose(LAUNCH + 3700)
     assert im.size == (stream.SW, stream.SH)
+
+
+def test_the_melody_plays_the_board_one_column_a_beat_and_livens_up_with_comments():
+    import numpy as np
+    import stream_audio as sa
+    n = sa.SR // 10
+
+    def run(board, comments=0, seconds=6):
+        s = sa.Soundtrack()
+        s.set_phase("ALIVE")
+        s.set_board(board)
+        for _ in range(comments):
+            s.landed(10, 128)
+        pcm = np.frombuffer(b"".join(s.chunk(n) for _ in range(seconds * 10)), "<i2").astype(float)
+        return s, np.sqrt((pcm ** 2).mean())
+    empty = np.zeros((72, 128), np.uint8)
+    full = empty.copy()
+    full[20:40, :] = 1  # every column has cells: a note every beat
+    s0, quiet = run(empty)
+    s1, tune = run(full)
+    assert s1.beat_k == s0.beat_k >= 7  # a beat every 0.75 s, a column a beat
+    assert tune > 1.3 * quiet  # the empty board rests; the full one plays
+    s2, lively = run(full, comments=3)
+    assert s2.activity > s1.activity and lively > tune  # comments liven it up
+    s3 = sa.Soundtrack()
+    s3.set_phase("DIED")
+    s3.set_board(full)
+    for _ in range(20):
+        s3.chunk(n)
+    assert s3.beat_k == 0  # no tune once it has died
