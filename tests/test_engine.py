@@ -82,7 +82,7 @@ def test_fetch_failure_skips_input_but_still_steps():
     assert not w.admission.seen  # picked up on a later run
 
 
-def test_title_at_most_every_hour_while_alive_and_only_when_changed():
+def test_title_at_most_every_3_hours_while_alive_and_only_when_changed():
     w, yt = world(), FakeYT()
     stamps = []
     real = yt.set_title
@@ -92,9 +92,9 @@ def test_title_at_most_every_hour_while_alive_and_only_when_changed():
         w_now[0] = t
         engine.tick(w, LAUNCH + t, yt)
     gaps = [b - a for a, b in zip(stamps, stamps[1:])]
-    assert stamps and min(gaps) >= 60 * 60  # writes are 50 units: paced by the clock, not by the runs
+    assert stamps and min(gaps) >= 3 * 3600  # writes are 50 units: paced by the clock, not by the runs
     assert all(a != b for a, b in zip(yt.titles, yt.titles[1:]))  # never re-sent unchanged
-    assert len(yt.titles) >= 10  # the quarter-hour clock changes at nearly every allowed slot
+    assert len(yt.titles) >= 4  # the clock changes at every allowed slot (every 3 h since 2026-12-06; hourly before)
 
 
 def test_the_count_of_people_is_kept_by_day_without_ids():
@@ -108,14 +108,14 @@ def test_the_count_of_people_is_kept_by_day_without_ids():
     assert all(isinstance(n, int) for n in w.people_days.values())  # counts only
 
 
-def test_thumbnail_every_8_hours_and_on_phase_change():
+def test_thumbnail_every_day_and_on_phase_change():
     w, yt = world(), FakeYT()
     for t in range(0, 4 * 86400, 300):
         engine.tick(w, LAUNCH + t, yt)
     # acorn: FLATLINING at gen 1855 (61.83 h), DIED at gen 2575 (85.83 h).
-    # Every 8 h, on each phase change, and (at most hourly) when the countdown
+    # Every 24 h, on each phase change, and (at most every 3 h) when the countdown
     # headline changes: days until the last day, then hours. Nothing after death.
-    assert 10 <= yt.thumbs <= 15  # ~every 8 h + headlines + phase changes (20-26 every 4 h, until 2026-11-18)
+    assert 4 <= yt.thumbs <= 8  # ~daily + headlines + phase changes (10-15 every 8 h until 2026-12-06; 20-26 every 4 h before)
     assert w.last_thumb_headline == "DIED"
 
 

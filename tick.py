@@ -48,7 +48,8 @@ SLOW_EXTRA_S = 12 * 3600  # Shorts older than the newest three: comments read ev
 # on the Short's first day, 20 on its second, 8 later)
 # What the live page calls each hand-uploaded video (EXTRA_VIDEO_IDS) a move came from
 HAND_UPLOADS = {"m-JcepjW41U": "the teaser Short", "iCukC64w-wQ": "the week-one video"}
-COMMENTS_EVERY_S = 270  # the videos' comments: about every 5 minutes (runs come every 1-3 for the chat: deploy/kick.py)
+COMMENTS_EVERY_S = 100  # the videos' comments: nearly every run (runs come every 1-3 min: deploy/kick.py), so a comment
+# lands within about 2 minutes; was 270 until 2026-12-06, when the owner traded title and thumbnail rewrites for this
 # Hand-uploaded Shorts whose slot run failed to adopt them: the Day 17 evening Short (Nov 24; the 8 PM run hit the
 # quota cap before it found the upload). Adopted once, at the end of the daily Shorts, as that run would have done
 # (not EXTRA_VIDEO_IDS: those come first, which would move every daily Short's status-comment slot). Only in the

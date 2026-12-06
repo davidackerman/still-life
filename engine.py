@@ -32,7 +32,8 @@ from universe import ALIVE, DIED, GEN_SECONDS, Universe, move_input, target_gene
 
 # Writes cost 50 units each and are most of the daily quota, so they are paced by
 # the clock, not by how often the bot runs.
-TITLE_MIN_INTERVAL_S = 60 * 60  # while ALIVE (the countdown is days long); 45 min until 2026-11-12
+TITLE_MIN_INTERVAL_S = 3 * 3600  # while ALIVE (the countdown is days long); 1 h until 2026-12-06 (the quota goes to
+# reading comments more often), 45 min until 2026-11-12
 TITLE_CRISIS_INTERVAL_S = 15 * 60  # stuck in a loop or contested: hours matter
 PINNED_MIN_INTERVAL_S = 60 * 60  # the main video's status comment, and the newest Short's (45 min until 2026-11-12)
 PINNED_EXTRA_MIN_INTERVAL_S = 3 * 3600  # the second-newest Short's
@@ -50,7 +51,8 @@ THUMB_HEADLINE_MIN_S = 4 * 3600
 RECENT_MAX = 8
 BURST_LINES = 3  # more comments than this in one run share a single "Latest moves" line
 FORECAST_GENS = 30000  # how far ahead the title's "if nobody comments" forecast looks (~42 days)
-THUMB_INTERVAL_S = 8 * 3600  # (and on each new headline) YouTube 429s after ~9/day per channel; 4 h until 2026-11-18
+THUMB_INTERVAL_S = 24 * 3600  # (and on each new headline) YouTube 429s after ~9/day per channel; 8 h until 2026-12-06
+# (the quota goes to reading comments more often), 4 h until 2026-11-18
 BACKOFF_BASE_S = 15 * 60
 BACKOFF_MAX_S = 24 * 3600
 
