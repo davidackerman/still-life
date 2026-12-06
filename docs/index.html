@@ -109,8 +109,11 @@ const BASE = new URLSearchParams(location.search).get("base")
 const COLOR = { ALIVE: "#78e6a0", FLATLINING: "#f05a5a", CONTESTED: "#fac850", DIED: "#7a7a87" };
 // The colors a move can paint its cells, by paint index (History.COLORS order), as render.PAINT.
 const PAINT = [null, "#f24848", "#ff9632", "#fae13c", "#468cff", "#aa69ff", "#ff6ec8", "#3cdceb"];
-let LOOK3D = true;  // the board as lit blocks on a tipped floor, as on the stream (board3d.js); the button turns it flat
-try { LOOK3D = localStorage.getItem("still-life-look") !== "flat"; } catch (e) { /* 3D, then */ }
+// The board's look, as on the stream: "knit" (a knitted sweater, the stream's and the sweater Shorts'), "3d" (lit blocks
+// on a tipped floor: board3d.js) or "flat" (a square per cell). The button cycles them; the choice is remembered.
+let LOOK = "knit";
+try { const l = localStorage.getItem("still-life-look-2"); if (l === "3d" || l === "flat" || l === "knit") LOOK = l; } catch (e) { /* knit, then */ }
+let LOOK3D = LOOK === "3d", KNIT = LOOK === "knit";
 let CELL = 10;  // px per cell; smaller on bigger boards (set from the state's shape)
 const POLL_MS = 60000, FORECAST_GENS = 30000;
 
@@ -365,7 +368,7 @@ function drawRipples(rips) {
       const pad = 1.2 * CELL;
       const bx = r.box.x0 * CELL - pad, by = r.box.y0 * CELL - pad;
       const bw = (r.box.x1 - r.box.x0 + 1) * CELL + 2 * pad, bh = (r.box.y1 - r.box.y0 + 1) * CELL + 2 * pad;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = Math.max(1.5, CELL * 0.22);
+      ctx.strokeStyle = KNIT ? "rgba(70, 44, 30, 0.85)" : "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = Math.max(1.5, CELL * 0.22);
       ctx.setLineDash([CELL * 0.8, CELL * 0.5]);
       ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, CELL) : ctx.rect(bx, by, bw, bh); ctx.stroke();
       below = by + bh < canvas.height * 0.75;
@@ -576,22 +579,67 @@ function drawRipples3d(rips, v) {
   placeTags();
 }
 
+const NEXT_LOOK = { knit: "3d", "3d": "flat", flat: "knit" };
 function showLook() {
-  const b = $("look");
-  b.textContent = LOOK3D ? "▦ Flat" : "◆ 3D";
-  b.setAttribute("aria-label", LOOK3D ? "Show the board flat" : "Show the board in 3D");
+  const b = $("look"), next = NEXT_LOOK[LOOK];
+  b.textContent = { "3d": "◆ 3D", flat: "▦ Flat", knit: "🧶 Knit" }[next];
+  b.setAttribute("aria-label", { "3d": "Show the board in 3D", flat: "Show the board flat", knit: "Show the board knitted" }[next]);
   liveEl.classList.toggle("b3", LOOK3D);
 }
 $("look").addEventListener("click", () => {
-  LOOK3D = !LOOK3D;
-  try { localStorage.setItem("still-life-look", LOOK3D ? "3d" : "flat"); } catch (e) { /* this visit only */ }
-  Stats.track(LOOK3D ? "look3d" : "lookflat");
+  LOOK = NEXT_LOOK[LOOK];
+  LOOK3D = LOOK === "3d"; KNIT = LOOK === "knit";
+  try { localStorage.setItem("still-life-look-2", LOOK); } catch (e) { /* this visit only */ }
+  Stats.track("look" + LOOK);
   if (!LOOK3D && S) { canvas.width = S.w * CELL; canvas.height = S.h * CELL; }
   V3 = prev3 = rise3 = null;
   showLook();
   if (S) render();
 });
 showLook();
+
+// The knitted board, as the stream's (stream.board_knit): a stitch per cell, cream wool where empty, dyed wool where
+// alive, worn wool for the tails. The stitches were rendered once in Blender (knit/): each 1.5 cells square, centred
+// on its cell, overlapping the rows above and below a little, so the rows are drawn bottom to top.
+const KNIT_A = { img: null, back: null, meta: null, names: null, bySize: {} };
+(function loadKnit() {
+  const done = () => { if (S && knitReady()) render(); };
+  const img = new Image(); img.onload = () => { KNIT_A.img = img; done(); }; img.src = "knit/stitches.png";
+  const back = new Image(); back.onload = () => { KNIT_A.back = back; done(); }; back.src = "knit/backing.png";
+  fetch("knit/atlas.json").then((r) => r.json()).then((m) => {
+    KNIT_A.meta = m; KNIT_A.names = Object.fromEntries(m.tiles.map((t, k) => [t.name, k])); done();
+  }).catch(() => { /* the flat board, then */ });
+})();
+function knitReady() { return !!(KNIT_A.img && KNIT_A.back && KNIT_A.meta); }
+const KNIT_COLS = ["green", "red", "orange", "yellow", "blue", "purple", "pink", "cyan"];  // paint 0 (none), then History.COLORS
+function knitTiles(cell) {  // the stitches scaled to `cell` px cells, once per size
+  if (!KNIT_A.bySize[cell]) {
+    const m = KNIT_A.meta, s0 = m.sprite_px, s = Math.max(3, Math.round(s0 * cell / m.cell_px));
+    const tiles = m.tiles.map((t) => {
+      const c = document.createElement("canvas"); c.width = c.height = s;
+      const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+      x.drawImage(KNIT_A.img, t.col * s0, t.row * s0, s0, s0, 0, 0, s, s);
+      return c;
+    });
+    const bc = document.createElement("canvas"); bc.width = bc.height = cell;
+    bc.getContext("2d").drawImage(KNIT_A.back, 0, 0, cell, cell);
+    KNIT_A.bySize[cell] = { tiles, back: bc, off: Math.round(cell / 2 - s / 2) };
+  }
+  return KNIT_A.bySize[cell];
+}
+function knitPaint(c, w, h, cell, name) {  // cells: (i) -> tile name; rows bottom to top
+  const k = knitTiles(cell), N = KNIT_A.names;
+  c.fillStyle = c.createPattern(k.back, "repeat"); c.fillRect(0, 0, w * cell, h * cell);
+  for (let y = h - 1; y >= 0; y--) for (let x = 0; x < w; x++) c.drawImage(k.tiles[N[name(y * w + x)]], x * cell + k.off, y * cell + k.off);
+}
+function drawKnit(gen, g, st, paint, T, frac, rips, lit) {
+  const { h, w } = S, dead = st.phase === "DIED";
+  knitPaint(ctx, w, h, CELL, (i) => {
+    if (g[i]) { const c = KNIT_COLS[paint && paint[i] ? paint[i] : 0]; return dead ? "worn_" + c : c; }
+    return "cream";  // (no tails in wool: as on the stream, dead stitches go straight back to cream)
+  });
+  drawRipples(rips);
+}
 
 // The flat board: a square per cell, as before the 3D look.
 function drawFlat(gen, g, st, paint, T, frac, rips, lit) {
@@ -630,6 +678,7 @@ function draw(gen) {
   const rips = ripplesAt(gen, g), lit = new Set();
   for (const r of rips) for (const i of r.born) lit.add(i);
   if (LOOK3D) draw3d(gen, g, st, paint, T, frac, rips, lit);
+  else if (KNIT && knitReady()) drawKnit(gen, g, st, paint, T, frac, rips, lit);
   else drawFlat(gen, g, st, paint, T, frac, rips, lit);
   blitFs();
   const ph = $("phase");
@@ -1092,6 +1141,7 @@ function drawFilm(c, k) {
   const frames = History.film(c.dataset.film, 9), f = frames[k % frames.length], px = +c.dataset.px, x = c.getContext("2d");
   x.fillStyle = "#0a0c10"; x.fillRect(0, 0, c.width, c.height);
   if (LOOK3D) { Board3D.film(x, f, 9, px, rgbOf(COLOR.ALIVE)); return; }  // little blocks, as on the stream
+  if (KNIT && knitReady()) { knitPaint(x, 9, 9, px, (i) => (f[i] ? "green" : "cream")); return; }  // little knitted patches
   x.fillStyle = COLOR.ALIVE;
   for (let i = 0; i < f.length; i++) if (f[i]) x.fillRect((i % 9) * px, Math.floor(i / 9) * px, px - 1, px - 1);
 }
