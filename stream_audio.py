@@ -5,8 +5,10 @@ made while the stream runs, one video frame's worth at a time.
   dying cells soft low ones, a few real cells each (pitch: height on the board,
   pan: left-right); more cells, more notes and a little louder
 - a chime where a comment lands, a warm chord when a comment saves it
-- a soft pulse that follows the phase, quieter than in the Shorts because it
-  plays around the clock; dying is one long fading tone
+- a soft pulse that follows the phase: knitting needles clicking (the sweater look,
+  as the sweater Shorts), steady while it's alive, quicker when a comment has broken
+  its loop, slower and lower while it's stuck; dying is one long fading tone
+- a very quiet fireplace under it all while it lives (the cozy sweater sound)
 - underneath, a low bed of slow chords. While it's alive it drifts through a
   calm progression (a chord every CHORD_S, each fading into the next); stuck or
   contested, it moves within seconds to one darker chord and holds it
@@ -23,7 +25,8 @@ from universe import ALIVE, CONTESTED, DIED, FLATLINING
 
 SR = ex.SR  # 48 kHz, as the Shorts
 LOW = [f / 2 for f in ex.NOTES[:6]]  # A2..A3, for deaths
-PULSE = {ALIVE: (880.0, 1.5, 0.035), CONTESTED: (880.0, 0.9, 0.04), FLATLINING: (659.25, 2.2, 0.04)}
+PULSE = {ALIVE: (1.0, 1.5, 0.05), CONTESTED: (1.08, 0.9, 0.055), FLATLINING: (0.8, 2.2, 0.05)}  # (needle pitch, gap s, level)
+FIRE_LEVEL, FIRE_S = 0.0024, 23.0  # the fireplace: a soft loop, made once
 PULSE_LEVEL = 0.5  # with DRIVE below: it never stops, but the owner wanted it a little more present
 # The bed: (root, the notes above it), in A like everything else.
 PROGRESSION = [  # alive: A maj9, F#m9, D maj9, E sus, and round again
@@ -36,7 +39,7 @@ HOLD = {FLATLINING: (110.00, (164.81, 220.00, 261.63)),  # A minor: stuck in a l
         CONTESTED: (110.00, (164.81, 220.00, 246.94))}  # A sus2: a comment broke the loop; undecided
 CHORD_S = 80.0  # each chord of the progression
 EASE_SLOW, EASE_FAST, FAST_S = 0.012, 0.09, 6.0  # per 0.1 s: chords blend over ~25 s; a new phase in ~2 s
-BED = {"root": 0.0053, "note": 0.0034}  # per voice (the root a little more: low notes sound quieter)
+BED = {"root": 0.0060, "note": 0.0039}  # per voice (the root a little more: low notes sound quieter)
 CHIME = (880.0, 1108.73, 1318.51)
 SAVED = (220.0, 277.18, 329.63, 440.0, 554.37)
 # The master: a soft limiter, tanh(DRIVE x). Below about -6 dBFS it is a plain
@@ -58,9 +61,54 @@ class Soundtrack:
         self.fast_until = 0  # sample: until then the bed follows the phase quickly
         self.last_chime = -SR
         self._notes: dict = {}
+        self.fire = self._fire()
+
+    def _fire(self) -> np.ndarray:
+        """A fireplace, softly: low rumble and a few muffled pops, a seamless FIRE_S loop (stereo, unit level)."""
+        r = np.random.default_rng(5)
+        n = int(FIRE_S * SR)
+        out = np.zeros((2, n), np.float32)
+        for ch in (0, 1):
+            x = r.standard_normal(n).astype(np.float32)
+            spec = np.fft.rfft(x)
+            f = np.fft.rfftfreq(n, 1 / SR)
+            spec *= 1.0 / (1.0 + (f / 180.0) ** 2) / np.sqrt(1.0 + f / 40.0)  # a low, soft rumble
+            rumble = np.fft.irfft(spec, n).astype(np.float32)
+            rumble /= np.abs(rumble).max() + 1e-9
+            slow = 0.6 + 0.4 * np.sin(2 * np.pi * (np.arange(n) / n) * 3 + ch)  # it breathes (3 times a loop)
+            out[ch] = 0.5 * rumble * slow
+        for _ in range(int(FIRE_S * 1.3)):  # muffled pops, a little over one a second
+            at, ch = int(r.uniform(0, n - SR // 10)), int(r.integers(0, 2))
+            m = int(r.uniform(0.004, 0.012) * SR)
+            pop = r.standard_normal(m) * np.exp(-np.arange(m) / (m / 4)) * r.uniform(0.2, 0.6)
+            pop = np.convolve(pop, np.ones(24) / 24, "same")  # muffled: no sharp click
+            out[ch, at:at + m] += pop.astype(np.float32)
+            out[1 - ch, at:at + m] += 0.5 * pop.astype(np.float32)
+        return out / (np.abs(out).max() + 1e-9)
+
+    def _needles(self, pitch: float):
+        """Two knitting needles clicking (dry, wet), cached: a soft wooden tick, then its partner."""
+        key = ("needles", pitch)
+        if key not in self._notes:
+            r = np.random.default_rng(int(pitch * 100))
+            n = int(0.25 * SR)
+            dry = np.zeros(n, np.float32)
+            for at, amp in ((0.0, 1.0), (0.085, 0.7)):  # tick ... tock
+                k = int(0.04 * SR)
+                t = np.arange(k) / SR
+                body = (np.sin(2 * np.pi * 1250 * pitch * t) * 0.5 + np.sin(2 * np.pi * 2050 * pitch * t) * 0.15) * np.exp(-t / 0.007)
+                knock = np.sin(2 * np.pi * 360 * pitch * t) * np.exp(-t / 0.014) * 0.8  # wooden needles: more knock than ping
+                noise = np.convolve(r.standard_normal(k), np.ones(6) / 6, "same") * np.exp(-t / 0.002) * 0.2
+                tick = (body + knock + noise) * np.minimum(1.0, t / 0.0015)  # (a 1.5 ms onset: no hard click)
+                i = int(at * SR)
+                dry[i:i + k] += amp * tick.astype(np.float32)
+            dry /= np.abs(dry).max() + 1e-9
+            pad = np.concatenate([dry, np.zeros(int(2.5 * SR), np.float32)])
+            self._notes[key] = (pad, ex._reverb(np.stack([pad, pad])))
+        return self._notes[key]
 
     # -------------------------------------------------------------- notes
-    def _note(self, key, freq, dur, decay, attack=0.008, harmonics=((1, 1.0), (2, 0.25), (4, 0.06))):
+    def _note(self, key, freq, dur, decay, attack=0.014, harmonics=((1, 1.0), (2, 0.16), (3, 0.05))):
         """(dry, wet) at unit level, the wet with its whole reverb tail. Cached."""
         if key not in self._notes:
             dry = ex._note(freq, dur, 1.0, decay, attack=attack, harmonics=harmonics)
@@ -71,6 +119,8 @@ class Soundtrack:
 
     def warm(self) -> None:
         """Render every note once up front, so the first generation doesn't stutter."""
+        for pitch, _, _ in PULSE.values():
+            self._needles(pitch)
         for f in ex.NOTES:
             self._note(("born", f), f, 2.0, 0.55)
         for f in LOW:
@@ -180,16 +230,19 @@ class Soundtrack:
         t0 = self.t
         p = PULSE.get(self.phase or ALIVE) if self.phase != DIED else None
         while p and self.next_pulse < t0 + n:
-            freq, gap, amp = p
-            beep = self._note(("pulse", freq), freq, 0.6, 0.12, attack=0.01, harmonics=((1, 1.0),))
+            pitch, gap, amp = p
+            tick = self._needles(pitch)
             at = (self.next_pulse - t0) / SR
-            self._mix((beep[0], beep[1]), amp * PULSE_LEVEL * 0.5, at, reverb=True)  # half into the music
-            self._mix((beep[0], None), amp * PULSE_LEVEL / 0.75, at, reverb=False)  # and the dry monitor
+            self._mix((tick[0], tick[1]), amp * PULSE_LEVEL * 0.5, at, reverb=True)  # half into the room
+            self._mix((tick[0], None), amp * PULSE_LEVEL / 0.75, at, reverb=False)  # and the needles themselves
             self.next_pulse += int(gap * SR)
         out = self.buf[:, :n].copy()
         self.buf[:, :-n] = self.buf[:, n:]
         self.buf[:, -n:] = 0
         self._bed(out, t0, n)
+        if self.phase != DIED:  # the fire, while it lives
+            idx = (t0 + np.arange(n)) % self.fire.shape[1]
+            out += FIRE_LEVEL * self.fire[:, idx]
         self.t += n
         pcm = np.tanh(DRIVE * out)
         return (pcm.T * 32767).astype("<i2").tobytes()

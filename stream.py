@@ -572,6 +572,8 @@ def board_rgb(grid: np.ndarray, phase: str, lit: np.ndarray | None, paint: np.nd
 # alive, faded wool for the tails. The stitches were rendered once in Blender (assets/knit/: a sprite per state,
 # 1.5 cells square, centred on its cell, overlapping its neighbours a little) and are laid out here per frame.
 KNIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "knit")
+KNIT_WHITER = {"cream": 0.5, "death_2": 0.5, "death_3": 0.5, "backing": 0.6}  # the owner's lighter, whiter wool:
+# these move toward white, keeping this much of their distance from it (the stitch shading softens with it)
 _knit: dict = {}
 
 
@@ -588,9 +590,15 @@ def knit_sprites(cell: int):
         for t in tiles:
             im = sheet.crop((t["col"] * s0, t["row"] * s0, (t["col"] + 1) * s0, (t["row"] + 1) * s0))
             im = im.convert("RGBa").resize((s, s), Image.LANCZOS)  # premultiplied: no dark fringes
-            sprites.append(np.asarray(im, np.float32) / 255.0)
+            a = np.asarray(im, np.float32) / 255.0
+            if t["name"] in KNIT_WHITER:
+                al = a[..., 3:]
+                rgb = np.where(al > 1e-3, a[..., :3] / np.maximum(al, 1e-3), 0.0)
+                a = np.concatenate([(1.0 - (1.0 - rgb) * KNIT_WHITER[t["name"]]) * al, al], -1)
+            sprites.append(a)
         back = np.asarray(Image.open(os.path.join(KNIT_DIR, "backing.png")).convert("RGB").resize((cell, cell), Image.LANCZOS),
                           np.float32)
+        back = 255.0 - (255.0 - back) * KNIT_WHITER["backing"]
         _knit[cell] = ({t["name"]: k for k, t in enumerate(tiles)}, np.stack(sprites), off, s, back)
     return _knit[cell]
 
@@ -612,8 +620,6 @@ def board_knit(grid: np.ndarray, phase: str, lit: np.ndarray | None, paint: np.n
     alive = grid == 1
     pt = paint if paint is not None else np.zeros((h, w), np.uint8)
     ids[alive] = (worn if phase == DIED else full)[pt[alive]]
-    if lit is not None and lit.any() and phase != DIED:  # a new move's unpainted stitches: white wool for a while
-        ids[alive & (lit == 1) & (pt == 0)] = names["lum_0"]
     return knit_layout(ids, cell)
 
 
