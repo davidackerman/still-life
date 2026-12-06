@@ -883,10 +883,10 @@ def test_in_3d_a_moves_label_and_ripple_land_on_its_cells(state_dir, monkeypatch
     assert screen.rewind is not None and screen.compose(now).size == (stream.SW, stream.SH)
 
 
-def test_3d_is_the_default_and_flat_still_draws(state_dir, monkeypatch):
+def test_knit_is_the_default_and_flat_still_draws(state_dir, monkeypatch):
     monkeypatch.delenv("STREAM_LOOK", raising=False)
     import importlib
-    assert importlib.reload(stream).LOOK == "3d"
+    assert importlib.reload(stream).LOOK == "knit"
     monkeypatch.setattr(stream, "LOOK", "flat")
     screen = stream.Screen(stream.load(state_dir, now=LAUNCH + 3700))
     assert not screen.look3d and screen.compose(LAUNCH + 3700).size == (stream.SW, stream.SH)
@@ -1037,3 +1037,21 @@ def test_a_burst_of_comments_far_apart_gets_no_box():
     eraser = [{"command": "block 1,1 black", "cells": [(1, 1)], "erase": True}]
     assert stream.close_together(near, (72, 128)) and stream.close_together(wrap, (72, 128))
     assert not stream.close_together(far, (72, 128)) and not stream.close_together(eraser, (72, 128))
+
+
+def test_the_knit_look_draws_the_same_board_as_stitches(state_dir, monkeypatch):
+    snap = stream.load(state_dir, now=LAUNCH + 3700)
+    u = snap.u
+    flat = stream.board_rgb(u.grid, u.phase, None, snap.paint, None, None)
+    knit = stream.board_knit(u.grid, u.phase, None, snap.paint, None, None)
+    assert knit.shape == flat.shape and knit.dtype == np.uint8
+    cell = stream.geometry(u.grid.shape)[0]
+    h, w = u.grid.shape
+    per_cell = knit.reshape(h, cell, w, cell, 3).mean((1, 3))  # each stitch's average colour
+    dead, alive = per_cell[u.grid == 0], per_cell[u.grid == 1]
+    assert dead.mean(0)[0] > 120 and dead.mean(0)[0] > dead.mean(0)[2]  # warm cream wool
+    assert alive.mean() < dead.mean()  # coloured stitches are darker than the cream
+    assert np.array_equal(stream.board_knit(u.grid, u.phase, None, snap.paint, None, None), knit)  # from the cache
+    monkeypatch.setattr(stream, "LOOK", "knit")
+    im = stream.Screen(snap).compose(LAUNCH + 3700)
+    assert im.size == (stream.SW, stream.SH)

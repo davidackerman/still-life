@@ -94,7 +94,7 @@ def stream_title(world, day: int) -> str:
     13-17-year-old boys the countdowns drew; until then "This stream dies if nobody chats · Game of Life,
     Universe N, Day D". Universe 1 keeps the plain day count; later ones say which universe."""
     which = "" if world.universe_no == 1 else f"Universe {world.universe_no}, "
-    return f"A living world you can touch · say anything to plant a seed · Game of Life 24/7, {which}Day {day}"
+    return f"A living world you can touch · say anything to add a stitch · Game of Life 24/7, {which}Day {day}"
 
 
 # Each slot's kind of Short, unless PLAN says otherwise: noon, the stranger (what one real

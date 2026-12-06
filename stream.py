@@ -59,7 +59,7 @@ RECENT_H, RECENT_SHARE = 6, 0.45
 # if the machine falls behind (YouTube's guidance is 30).
 IN_FPS, OUT_FPS = 10, int(os.environ.get("STREAM_FPS", "30"))
 PRESET = os.environ.get("X264_PRESET", "veryfast")  # the preset barely matters for this picture
-LOOK = os.environ.get("STREAM_LOOK", "3d").strip().lower()  # "3d": the board as lit blocks on a tipped floor (board3d.py); "flat"
+LOOK = os.environ.get("STREAM_LOOK", "knit").strip().lower()  # "knit": the flat board as a knitted sweater, as the sweater Shorts (board_knit); "3d": the board as lit blocks on a tipped floor (board3d.py); "flat"
 RISE_STEPS = 6  # in 3D, a new generation's cells rise (and dying ones sink) in this many steps over FADE_S
 # In 3D the screen times its own drawing. The live board changes only every few seconds
 # (a generation, a tail fading on, a move): when one takes longer than LOOK_BUDGET_S (the
@@ -568,6 +568,87 @@ def board_rgb(grid: np.ndarray, phase: str, lit: np.ndarray | None, paint: np.nd
     return img
 
 
+# The knitted look (as the sweater Shorts): every cell one stockinette stitch, cream where dead, dyed wool where
+# alive, faded wool for the tails. The stitches were rendered once in Blender (assets/knit/: a sprite per state,
+# 1.5 cells square, centred on its cell, overlapping its neighbours a little) and are laid out here per frame.
+KNIT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "knit")
+_knit: dict = {}
+
+
+def knit_sprites(cell: int):
+    """({name: index}, sprites (N, s, s, 4) float32 premultiplied, offset px, sprite px, backing (cell, cell, 3))."""
+    if cell not in _knit:
+        meta = json.load(open(os.path.join(KNIT_DIR, "atlas.json")))
+        tiles = meta["tiles"] if isinstance(meta["tiles"], list) else json.loads(meta["tiles"])
+        sheet = Image.open(os.path.join(KNIT_DIR, "stitches.png")).convert("RGBA")
+        s0, c0 = meta["sprite_px"]["stitches.png"], meta["cell_px"]["stitches.png"]
+        s = max(3, int(round(s0 * cell / c0)))
+        off = int(round(cell / 2 - s / 2))  # the sprite's centre on its cell's centre
+        sprites = []
+        for t in tiles:
+            im = sheet.crop((t["col"] * s0, t["row"] * s0, (t["col"] + 1) * s0, (t["row"] + 1) * s0))
+            im = im.convert("RGBa").resize((s, s), Image.LANCZOS)  # premultiplied: no dark fringes
+            sprites.append(np.asarray(im, np.float32) / 255.0)
+        back = np.asarray(Image.open(os.path.join(KNIT_DIR, "backing.png")).convert("RGB").resize((cell, cell), Image.LANCZOS),
+                          np.float32)
+        _knit[cell] = ({t["name"]: k for k, t in enumerate(tiles)}, np.stack(sprites), off, s, back)
+    return _knit[cell]
+
+
+def board_knit(grid: np.ndarray, phase: str, lit: np.ndarray | None, paint: np.ndarray | None = None,
+               trail: tuple | None = None, ghost: np.ndarray | None = None, ghost_a: float = 1.0) -> np.ndarray:
+    """board_rgb's board, knitted (the same arguments and size)."""
+    h, w = grid.shape
+    cell = geometry(grid.shape)[0]
+    names, spr, off, s, back = knit_sprites(cell)
+    col = ["green"] + list(commands.COLORS)  # paint 0 (unpainted) is the sweater's forest green
+    full = np.array([names[c] for c in col])
+    worn = np.array([names["worn_" + c] for c in col])
+    ids = np.full((h, w), names["cream"], np.int32)
+    if trail is not None and phase != DIED:  # the tails: stitches that just died, faded wool for a while
+        a, tc = trail
+        on = a > 0.3
+        ids[on] = worn[tc[on]]
+    alive = grid == 1
+    pt = paint if paint is not None else np.zeros((h, w), np.uint8)
+    ids[alive] = (worn if phase == DIED else full)[pt[alive]]
+    if lit is not None and lit.any() and phase != DIED:  # a new move's unpainted stitches: white wool for a while
+        ids[alive & (lit == 1) & (pt == 0)] = names["lum_0"]
+    return knit_layout(ids, cell)
+
+
+_knit_cache: dict = {}
+
+
+def knit_layout(ids: np.ndarray, cell: int) -> np.ndarray:
+    """The board's pixels from its stitch ids. A sprite only overhangs the rows above and below (a V's tip into the
+    row below, its legs' tops into the row above), so each cell's pixels depend on itself and those two: one baked
+    tile per (above, self, below), made the first time it's needed and kept. A frame is then one gather, as cheap as
+    the flat board."""
+    names, spr, off, s, back = knit_sprites(cell)
+    n = len(spr)
+    codes = (np.roll(ids, 1, 0) * n + ids) * n + np.roll(ids, -1, 0)  # the board wraps: row 0's above is the last
+    uniq, inv = np.unique(codes, return_inverse=True)
+    cache = _knit_cache.setdefault(cell, {})
+    if len(cache) > 20000:  # (a few thousand in practice; never let it grow without bound)
+        cache.clear()
+    for c in uniq.tolist():
+        if c not in cache:
+            above, self_, below = c // (n * n), (c // n) % n, c % n
+            big = np.zeros((3 * cell, 3 * cell, 3), np.float32)  # this cell in the middle of a 3x3 window
+            big[cell:2 * cell, cell:2 * cell] = back
+            for k, row in ((below, 2), (self_, 1), (above, 0)):  # bottom to top: each row's V tips over the next
+                y, x = row * cell + off, cell + off
+                y0, x0 = max(0, y), max(0, x)
+                y1, x1 = min(3 * cell, y + s), min(3 * cell, x + s)
+                src = spr[k][y0 - y:y1 - y, x0 - x:x1 - x]
+                big[y0:y1, x0:x1] = src[..., :3] * 255.0 + big[y0:y1, x0:x1] * (1.0 - src[..., 3:])
+            cache[c] = np.clip(big[cell:2 * cell, cell:2 * cell], 0, 255).astype(np.uint8)
+    tiles = np.stack([cache[c] for c in uniq.tolist()])
+    h, w = ids.shape
+    return tiles[inv.reshape(h, w)].transpose(0, 2, 1, 3, 4).reshape(h * cell, w * cell, 3)
+
+
 def centre_cells(cells, shape) -> tuple[float, float]:
     """A pattern's centre on the board, in cells (a cell's centre is +0.5), taking the torus wrap into account."""
     h, w = shape
@@ -1003,6 +1084,13 @@ class Screen:
         self._chrome = None  # (key, the frame without the board), see compose
         self._demos: list[tuple] = []  # (x, y, film) of the legend's little films, placed by _legend
         self.look3d = LOOK == "3d"  # the board (and the legend's films) in blocks: board3d.py
+        self.knit = LOOK == "knit"  # the flat board, knitted (board_knit)
+        if self.knit:
+            try:
+                knit_sprites(geometry(snap.u.grid.shape)[0])
+            except Exception as e:  # noqa: BLE001 - no stitches (a missing asset): the flat board, not a dead stream
+                log(f"knit look unavailable ({e!r}): drawing the flat board")
+                self.knit = False
         self.demo_cell = DEMO_CELL + 1 if self.look3d else DEMO_CELL
         self._view = None  # board3d.View, for the board's shape
         self._grid_shown = None  # in 3D: the last board drawn, and the one it changed from (cells rise from it)
@@ -1184,14 +1272,15 @@ class Screen:
         if playing:
             r = playing.u
             ghost = playing.ghost_mask() if hasattr(playing, "ghost_mask") else None
-            self.cur, self.cur_key = board_rgb(r.grid, r.phase, playing.lit_mask(), getattr(r, "paint", None),
-                                               playing.trail.layer(r.grid), ghost), None
+            self.cur, self.cur_key = (board_knit if self.knit else board_rgb)(
+                r.grid, r.phase, playing.lit_mask(), getattr(r, "paint", None), playing.trail.layer(r.grid), ghost), None
             return self.cur
         u = self.snap.u
         lit, ghost, ghost_a, frac, k = self._live(now)
         if k != self.cur_key or self.cur is None:
             tails = self.snap.trail.layer(u.grid, frac) if self.snap.trail is not None else None
-            self.cur, self.cur_key = board_rgb(u.grid, u.phase, lit, self.snap.paint, tails, ghost, ghost_a), k
+            self.cur, self.cur_key = (board_knit if self.knit else board_rgb)(
+                u.grid, u.phase, lit, self.snap.paint, tails, ghost, ghost_a), k
         a = (now - self.changed_at) / FADE_S
         if self.prev is not None and self.prev.shape == self.cur.shape and 0 <= a < 1:
             return (self.prev * (1 - a) + self.cur * a).astype(np.uint8)
@@ -1670,8 +1759,9 @@ class Screen:
                                        np.stack([np.linspace(x1, x0, n), np.full(n, y1)], 1),
                                        np.stack([np.full(n, x0), np.linspace(y1, y0, n)], 1)])
                 px = to_px(edge)
+                ink = (70, 44, 30, a) if self.knit else (255, 255, 255, a)  # dark on the cream knit
                 for k in range(0, len(px) - 1, 2):  # dashed: every other short segment
-                    d.line([tuple(px[k]), tuple(px[k + 1])], fill=(255, 255, 255, a), width=2)
+                    d.line([tuple(px[k]), tuple(px[k + 1])], fill=ink, width=3 if self.knit else 2)
                 bx0, by0 = float(px[:, 0].min()), float(px[:, 1].min())
                 bx1, by1 = float(px[:, 0].max()), float(px[:, 1].max())
             else:
@@ -1843,7 +1933,7 @@ class Screen:
                 p = (age - k * 0.4) / (RIPPLE_S - 0.8)
                 if 0 < p < 1:
                     r = 8 + p * 130
-                    ink = (255, 255, 255, int(230 * (1 - p)))
+                    ink = ((70, 44, 30) if self.knit else (255, 255, 255)) + (int(230 * (1 - p)),)
                     if self.look3d:  # a ring on the floor, as wide (in cells) as the flat board's
                         rc = r / cell
                         pts = v.at(np.stack([bx + rc * np.cos(ring), by + rc * np.sin(ring)], 1))
@@ -1955,7 +2045,8 @@ class Screen:
         snap, u = self.snap, self.snap.u
         x, y = BOARD_X, BOARD_Y + BOARD_H + 34
         width = COL_X - BOARD_X - 30  # the time-left graph has the corner
-        head = "Every chat message adds cells. Some save it. Some kill it."
+        head = ("Every chat message knits new stitches. Some save it. Some kill it." if self.knit
+                else "Every chat message adds cells. Some save it. Some kill it.")
         d.text((x, y), head, font=font("bold", 36), fill=WHITE, anchor="lt")
         try_one = f"try {render.suggestion(u)} (a quiet corner)   ·   " if u.phase != DIED else ""
         line = f"Type it in the chat (or comment on youtu.be/{snap.video})   ·   {try_one}or just say anything"
@@ -2220,6 +2311,7 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
     draw, size, code = screen.compose, (SW, SH), CODE
     if tall:
         screen.zoom = False  # it draws the flat board: its replays stay on the whole board
+        screen.knit = False  # (its board is too small for stitches to read: the flat cells)
         import vertical
         draw, size, code = (lambda now: vertical.compose(screen, now)), (vertical.TW, vertical.TH), vertical.CODE
     audio_r = audio = None
@@ -2358,6 +2450,7 @@ def main(argv=None) -> int:
                                    bool(e.get("erase"))))
         os.makedirs(os.path.dirname(os.path.abspath(args.preview)), exist_ok=True)
         if args.tall:
+            screen.knit = False  # as the tall stream itself
             import vertical
             vertical.compose(screen, now).save(args.preview)
         else:
