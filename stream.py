@@ -237,6 +237,7 @@ class Snapshot:
     people: int = 0  # how many people have made a move, in all (len(state.json "scores"): a count, ids hashed)
     scheduled: list = field(default_factory=list)  # [(generation, command)]: moves scheduled for later, soonest first
     effects_without: list = field(default_factory=list)  # [(gen, its injections, the universe without them)]: EFFECT_GENS
+    video_names: dict = field(default_factory=dict)  # our videos' ids -> "the Day 29 Short": where a move came from
 
 
 def load(state_dir: str, after_seq: int | None = None, now: float | None = None) -> Snapshot:
@@ -250,7 +251,7 @@ def load(state_dir: str, after_seq: int | None = None, now: float | None = None)
     snap = Snapshot(u=u, launch=cfg["launch_time"], gen_seconds=cfg["gen_seconds"], forecast=disp.get("forecast"),
                     recent=list(disp.get("recent") or []), universe_no=cfg.get("universe", 1),
                     video=cfg.get("video_id") or MAIN_VIDEO, seq=s["log"]["seq"],
-                    comments_seen=dict(s.get("comments_seen") or {}),
+                    comments_seen=dict(s.get("comments_seen") or {}), video_names=dict(s.get("video_names") or {}),
                     people=len(s.get("scores") or {}),
                     scheduled=sorted((q["land_gen"], render.move_text(q)) for q in (s.get("admission") or {}).get("queue", [])
                                      if q.get("scheduled") and "land_gen" in q))
@@ -513,6 +514,18 @@ def step(snap: Snapshot, now: float) -> bool:
 
 
 # ---------------------------------------------------------------- drawing
+def source(e: dict, snap: "Snapshot") -> str:
+    """Where a move came from, so people can tell theirs (the owner: no names): " · from chat", " · from the Day 29
+    Short", " · from the video"; "" when the log doesn't say (moves before Nov 12). As the live page's source()."""
+    via = e.get("via")
+    if not via:
+        return ""
+    if via == "chat":
+        return " · from chat"
+    name = snap.video_names.get(via) or ("the video" if via == snap.video else "a Short")
+    return f" · from {name}"
+
+
 @dataclass
 class Tag:
     text: str
@@ -1186,7 +1199,7 @@ class Screen:
     @staticmethod
     def _tag(snap: Snapshot, e: dict, t0: float) -> Tag:
         words = effect_words(snap.effects.get((e["gen"], e["command"])), snap.u.flatline_gens, snap.gen_seconds)
-        return Tag(render.move_label(e) + (f" · {words}" if words else ""), [tuple(c) for c in e["cells"]], t0,
+        return Tag(render.move_label(e) + source(e, snap) + (f" · {words}" if words else ""), [tuple(c) for c in e["cells"]], t0,
                    bool(e.get("erase")))
 
     def _end_replay(self, now: float) -> None:
@@ -1718,7 +1731,7 @@ class Screen:
             key_c = tuple(sorted(tuple(c) for e in batch for c in e["cells"]))
             cx, cy = centre_cells(list(key_c), shape)
             more = f" + {len(batch) - 1} more" if len(batch) > 1 else ""
-            label = f"{tidy(render.move_label(batch[0]))}{more}"
+            label = f"{tidy(render.move_label(batch[0]))}{more}{source(batch[0], self.snap)}"
             dx = (xs + 0.5 - cx + w / 2) % w - w / 2
             dy = (ys + 0.5 - cy + h / 2) % h - h / 2
             if dx.max() - dx.min() > w * 0.45 or dy.max() - dy.min() > h * 0.45:
@@ -2460,7 +2473,7 @@ def main(argv=None) -> int:
         for i, e in enumerate([e for e in entries if e["type"] == "injection"][-3:]):  # as if just committed
             words = effect_words(effects.get((e["gen"], e["command"])), snap.u.flatline_gens, snap.gen_seconds)
             suffix = f" · {words}" if words else ""
-            screen.tags.append(Tag(render.move_label(e) + suffix, [tuple(c) for c in e["cells"]], now - 0.5 - 0.5 * i,
+            screen.tags.append(Tag(render.move_label(e) + source(e, snap) + suffix, [tuple(c) for c in e["cells"]], now - 0.5 - 0.5 * i,
                                    bool(e.get("erase"))))
         os.makedirs(os.path.dirname(os.path.abspath(args.preview)), exist_ok=True)
         if args.tall:

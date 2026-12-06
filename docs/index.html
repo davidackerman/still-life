@@ -351,7 +351,7 @@ function rippleLabel(r) {
   const first = list.find((e) => e.effect), last = [...list].reverse().find((e) => e.effect);
   const eff = first ? effectOf({ gen: r.grp.gen, effect: { ...first.effect, after: last.effect.after } }) : null;
   const lead = list[0].command + (list[0].erase ? " black" : "");  // several in one generation: the first, and how many more (as the stream)
-  const what = list.length === 1 ? lead : `${lead} + ${list.length - 1} more`;
+  const what = list.length === 1 ? lead + source(list[0]) : `${lead} + ${list.length - 1} more`;  // (where it came from: as the stream)
   const status = !r.n ? " · no trace left" : r.spread ? " · rippling across the board" : "";
   return { what, eff, status };
 }

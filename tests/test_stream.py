@@ -1094,3 +1094,14 @@ def test_the_music_never_stops_and_the_board_seeds_its_tune():
     for _ in range(20):
         s3.chunk(n)
     assert s3.step_k == 0  # no music once it has died
+
+
+def test_a_moves_label_says_where_it_came_from(state_dir):
+    snap = stream.load(state_dir, now=LAUNCH + 3700)
+    snap.video_names = {"abc123": "the Day 29 Short"}
+    assert stream.source({"via": "chat"}, snap) == " · from chat"
+    assert stream.source({"via": "abc123"}, snap) == " · from the Day 29 Short"
+    assert stream.source({"via": snap.video}, snap) == " · from the video"
+    assert stream.source({"via": "zzz"}, snap) == " · from a Short" and stream.source({}, snap) == ""
+    tag = stream.Screen._tag(snap, {"gen": 1, "command": "acorn 3,4", "cells": [[3, 4]], "via": "chat"}, 0.0)
+    assert "acorn 3,4" in tag.text and "from chat" in tag.text
