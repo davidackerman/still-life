@@ -5,15 +5,14 @@ made while the stream runs, one video frame's worth at a time.
   dying cells soft low ones, a few real cells each (pitch: height on the board,
   pan: left-right); more cells, more notes and a little louder
 - a chime where a comment lands, a warm chord when a comment saves it
-- a soft pulse that follows the phase: knitting needles clicking (the sweater look,
-  as the sweater Shorts), steady while it's alive, quicker when a comment has broken
-  its loop, slower and lower while it's stuck; dying is one long fading tone
+- music that never stops (the owner: continuous and soothing, wintery, not Christmas):
+  a soft felt-piano broken chord on every eighth note, following the bed's chords, and
+  a gentle celesta melody over it, made up a bar at a time from a random seed that is
+  the board itself: every change on the board (a generation, a comment) gives the next
+  bar a new variation, the music carrying on. Fresh comments make the next bars a
+  little busier and brighter. A slower, minor version while it's stuck; quicker when a
+  comment broke the loop; dying is one long fading tone
 - a very quiet fireplace under it all while it lives (the cozy sweater sound)
-- a melody: the board read like a music-box roll, one column a beat; the live cells in
-  that column pick its notes (in a major pentatonic, minor while it's stuck), so an
-  empty stretch rests and every birth or comment changes the tune a little; busier
-  boards and fresh comments add a harmony note and a grace note; now and then a soft
-  high twinkle, like snow. Quicker when a comment broke the loop, slower when stuck
 - underneath, a low bed of slow chords. While it's alive it drifts through a
   calm progression (a chord every CHORD_S, each fading into the next); stuck or
   contested, it moves within seconds to one darker chord and holds it
@@ -30,12 +29,14 @@ from universe import ALIVE, CONTESTED, DIED, FLATLINING
 
 SR = ex.SR  # 48 kHz, as the Shorts
 LOW = [f / 2 for f in ex.NOTES[:6]]  # A2..A3, for deaths
-PULSE = {ALIVE: (1.0, 1.5, 0.05), CONTESTED: (1.08, 0.9, 0.055), FLATLINING: (0.8, 2.2, 0.05)}  # (needle pitch, gap s, level)
 FIRE_LEVEL, FIRE_S = 0.0024, 23.0  # the fireplace: a soft loop, made once
-BEAT = {ALIVE: 0.75, CONTESTED: 0.45, FLATLINING: 1.1}  # the melody's beat: two to each pair of needle clicks
+STEP = {ALIVE: 0.375, CONTESTED: 0.33, FLATLINING: 0.5}  # an eighth note (80 bpm alive; slower when stuck)
 MAJOR, MINOR = (0, 2, 4, 7, 9), (0, 3, 5, 7, 10)  # pentatonics on A
-MELODY = 0.019  # a melody note's level (the harmony a little under it)
-PULSE_LEVEL = 0.5  # with DRIVE below: it never stops, but the owner wanted it a little more present
+MELODY, ARP = 0.017, 0.0085  # a melody note's level; the broken chord's, under it
+RHYTHMS = [  # a bar of eighths: 1 = a melody note; the later ones busier (fresh comments pick them more)
+    (1, 0, 0, 0, 1, 0, 0, 0), (1, 0, 0, 0, 1, 0, 1, 0), (1, 0, 1, 0, 1, 0, 0, 0),
+    (1, 0, 1, 0, 1, 0, 1, 0), (1, 0, 1, 1, 1, 0, 1, 0), (1, 1, 1, 0, 1, 0, 1, 1)]
+ARP_ORDER = (0, 1, 2, 3, 2, 1, 2, 3)  # the broken chord: root, then the chord's notes up and down
 # The bed: (root, the notes above it), in A like everything else.
 PROGRESSION = [  # alive, bright and wintery: A add9, E add9, F#m7, D maj9, and round again
     (110.00, (164.81, 220.00, 246.94, 277.18)),
@@ -63,19 +64,24 @@ class Soundtrack:
         self.rng = np.random.default_rng(seed)
         self.buf = np.zeros((2, int(AHEAD_S * SR)), np.float32)  # what is still to be played
         self.t = 0  # samples made so far
-        self.next_pulse = int(0.8 * SR)
         self.phase: str | None = None
         self.bed: dict = {}  # (kind, freq) -> gain now
         self.fast_until = 0  # sample: until then the bed follows the phase quickly
         self.last_chime = -SR
         self._notes: dict = {}
         self.fire = self._fire()
-        self.board: np.ndarray | None = None  # the board the melody reads (set_board)
-        self.beat_next, self.beat_k = int(0.6 * SR), 0
+        self.board: np.ndarray | None = None
+        self.seed = 0  # the melody's random seed: the board itself (set_board)
+        self.step_next, self.step_k = int(0.5 * SR), 0
+        self.bar: tuple = ()  # this bar's melody: (pitch index or None) per eighth
+        self.pitch = 7  # where the melody is in the scale
         self.activity = 0.0  # 0..1: how busy the board has been lately (births, deaths, comments)
 
     def set_board(self, grid: np.ndarray | None) -> None:
-        """The board the melody reads from now on (the live one, or the past while it replays)."""
+        """The board now (the live one, or the past while it replays): it seeds the melody's next bar."""
+        if grid is not None and grid is not self.board:
+            import zlib
+            self.seed = zlib.crc32(np.ascontiguousarray(grid).tobytes())
         self.board = grid
 
     def _celesta(self, f: float):
@@ -84,33 +90,48 @@ class Soundtrack:
 
     def _scale(self) -> list[float]:
         steps = MINOR if self.phase == FLATLINING else MAJOR
-        return [440.0 * 2 ** ((st + 12 * o) / 12) for o in (-1, 0, 1) for st in steps]  # A3 .. G#6-ish, 15 notes
+        return [440.0 * 2 ** ((st + 12 * o) / 12) for o in (-1, 0, 1) for st in steps]  # 15 notes, A3 up
 
-    def _beat(self, at_s: float) -> None:
-        """One beat of the melody: the next column of the board."""
-        g = self.board
-        h, w = g.shape
-        col = self.beat_k % w
-        rows = np.nonzero(g[:, col])[0]
-        self.activity *= 0.97
-        if self.rng.random() < 0.06 + 0.1 * self.activity:  # a twinkle, like snow
-            sc = self._scale()
-            self._mix(self._celesta(sc[-1 - int(self.rng.integers(0, 3))]), 0.35 * MELODY, at_s + 0.5 * BEAT[self.phase],
-                      pan=float(self.rng.uniform(-0.8, 0.8)))
-        if not len(rows):
-            return  # an empty column: a rest
+    def _piano(self, f: float):
+        return self._note(("pno", round(f, 2)), f, 2.4, 0.9, attack=0.02, harmonics=((1, 1.0), (2, 0.12), (3, 0.03)))
+
+    def _new_bar(self) -> None:
+        """This bar's melody, made up from the board's seed (and the bar number, so a still board still moves)."""
+        r = np.random.default_rng((self.seed, self.step_k // 8))
+        busy = min(len(RHYTHMS) - 1, int(self.activity * 4 + r.random() * 2.2))
+        rhythm = RHYTHMS[busy]
         sc = self._scale()
-        def pitch(y):  # high on the board, high in pitch (the top 2/3 of the range for the tune)
-            return sc[5 + min(9, int((h - 1 - y) / h * 10))]
-        pan = col / max(1, w - 1) * 1.2 - 0.6
-        loud = MELODY * (0.75 + 0.5 * self.activity) * min(1.0, 0.6 + 0.1 * len(rows))
-        self._mix(self._celesta(pitch(rows.min())), loud, at_s, pan)
-        if len(rows) > 1 and self.activity > 0.25:  # busier: a harmony note under it
-            self._mix(self._celesta(sc[min(9, int((h - 1 - rows.max()) / h * 10))]), 0.6 * loud, at_s, pan)
-        if self.activity > 0.6:  # busier still: a grace note from the next column
-            nxt = np.nonzero(g[:, (col + 1) % w])[0]
-            if len(nxt):
-                self._mix(self._celesta(pitch(nxt.min())), 0.5 * loud, at_s + 0.5 * BEAT[self.phase], pan)
+        root, notes = self.chord()
+        chord_idx = [k for k, f in enumerate(sc) if any(abs(np.log2(f / g) * 12) % 12 < 0.3 or
+                                                        abs(np.log2(f / g) * 12) % 12 > 11.7 for g in (root, *notes))]
+        bar, p = [], self.pitch
+        for j, on in enumerate(rhythm):
+            if not on:
+                bar.append(None)
+                continue
+            p += int(r.choice((-2, -1, -1, 0, 1, 1, 2)))
+            p = int(np.clip(p, 5, 13))
+            if j == 0 and chord_idx:  # the downbeat lands on a note of the chord
+                p = min((k for k in chord_idx if 5 <= k <= 13), key=lambda k: abs(k - p), default=p)
+            bar.append(p)
+        self.pitch = p if abs(p - 9) < 4 else int(p + np.sign(9 - p))  # drift back toward the middle
+        self.bar = tuple(bar)
+
+    def _step(self, at_s: float) -> None:
+        """One eighth note: the broken chord, and the melody if this bar has a note here."""
+        j = self.step_k % 8
+        if j == 0:
+            self._new_bar()
+            self.activity *= 0.9
+        root, notes = self.chord(self.t - int(10 * SR))  # (a little behind the bed, which eases into each chord)
+        voices = (root * 2, *[f * 2 for f in notes[:3]])  # an octave up: a piano's middle
+        f = voices[ARP_ORDER[j] % len(voices)]
+        self._mix(self._piano(f), ARP * (1.25 if j == 0 else 1.0), at_s, pan=(-0.25, 0.25)[j % 2])
+        k = self.bar[j] if j < len(self.bar) else None
+        if k is not None:
+            sc = self._scale()
+            loud = MELODY * (0.85 + 0.3 * self.activity) * (1.15 if j == 0 else 1.0)
+            self._mix(self._celesta(sc[k]), loud, at_s, pan=0.1)
 
     def _fire(self) -> np.ndarray:
         """A fireplace, softly: low rumble and a few muffled pops, a seamless FIRE_S loop (stereo, unit level)."""
@@ -135,27 +156,6 @@ class Soundtrack:
             out[1 - ch, at:at + m] += 0.5 * pop.astype(np.float32)
         return out / (np.abs(out).max() + 1e-9)
 
-    def _needles(self, pitch: float):
-        """Two knitting needles clicking (dry, wet), cached: a soft wooden tick, then its partner."""
-        key = ("needles", pitch)
-        if key not in self._notes:
-            r = np.random.default_rng(int(pitch * 100))
-            n = int(0.25 * SR)
-            dry = np.zeros(n, np.float32)
-            for at, amp in ((0.0, 1.0), (0.085, 0.7)):  # tick ... tock
-                k = int(0.04 * SR)
-                t = np.arange(k) / SR
-                body = (np.sin(2 * np.pi * 1250 * pitch * t) * 0.5 + np.sin(2 * np.pi * 2050 * pitch * t) * 0.15) * np.exp(-t / 0.007)
-                knock = np.sin(2 * np.pi * 360 * pitch * t) * np.exp(-t / 0.014) * 0.8  # wooden needles: more knock than ping
-                noise = np.convolve(r.standard_normal(k), np.ones(6) / 6, "same") * np.exp(-t / 0.002) * 0.2
-                tick = (body + knock + noise) * np.minimum(1.0, t / 0.0015)  # (a 1.5 ms onset: no hard click)
-                i = int(at * SR)
-                dry[i:i + k] += amp * tick.astype(np.float32)
-            dry /= np.abs(dry).max() + 1e-9
-            pad = np.concatenate([dry, np.zeros(int(2.5 * SR), np.float32)])
-            self._notes[key] = (pad, ex._reverb(np.stack([pad, pad])))
-        return self._notes[key]
-
     # -------------------------------------------------------------- notes
     def _note(self, key, freq, dur, decay, attack=0.014, harmonics=((1, 1.0), (2, 0.16), (3, 0.05))):
         """(dry, wet) at unit level, the wet with its whole reverb tail. Cached."""
@@ -168,11 +168,12 @@ class Soundtrack:
 
     def warm(self) -> None:
         """Render every note once up front, so the first generation doesn't stutter."""
-        for pitch, _, _ in PULSE.values():
-            self._needles(pitch)
         for o in (-1, 0, 1):  # the major tune (the minor one, while stuck, renders as it's first needed)
             for st in MAJOR:
                 self._celesta(440.0 * 2 ** ((st + 12 * o) / 12))
+        for root, notes in PROGRESSION:  # the broken chords
+            for f in (root, *notes[:3]):
+                self._piano(f * 2)
         for f in ex.NOTES:
             self._note(("born", f), f, 2.0, 0.55)
         for f in LOW:
@@ -204,8 +205,8 @@ class Soundtrack:
         born = np.argwhere((after == 1) & (before == 0))
         died = np.argwhere((after == 0) & (before == 1))
         self.activity = min(1.0, self.activity * 0.7 + (len(born) + len(died)) / (300.0 * max(1.0, 1 / max(gain, 1e-3))))
-        self._voices(born, "born", ex.NOTES, 5, 0.035 * gain, 0.075 * gain, 0.05, h, w)
-        self._voices(died, "died", LOW, 3, 0.03 * gain, 0.06 * gain, 0.19, h, w)  # a beat after the births
+        self._voices(born, "born", ex.NOTES, 4, 0.02 * gain, 0.045 * gain, 0.05, h, w)  # (softer: inside the music now)
+        self._voices(died, "died", LOW, 3, 0.017 * gain, 0.035 * gain, 0.19, h, w)  # a beat after the births
 
     def _voices(self, cells, kind, notes, max_k, lo, hi, delay, h, w) -> None:
         count = len(cells)
@@ -242,7 +243,6 @@ class Soundtrack:
             tt = np.arange(int(6 * SR)) / SR
             tone = 0.03 * np.minimum(1, tt / 0.05) * np.clip((6 - tt) / 3, 0, 1) * np.sin(2 * np.pi * 880 * tt)
             self._mix((tone.astype(np.float32), None), 1 / 0.75, 0.05, reverb=False)
-        self.next_pulse = max(self.next_pulse, self.t + int(0.4 * SR))
         self.fast_until = self.t + int(FAST_S * SR)
 
     def chord(self, t: int | None = None) -> tuple[float, tuple]:
@@ -282,18 +282,10 @@ class Soundtrack:
     def chunk(self, n: int) -> bytes:
         """The next n samples, as 16-bit stereo PCM (interleaved)."""
         t0 = self.t
-        p = PULSE.get(self.phase or ALIVE) if self.phase != DIED else None
-        while p and self.next_pulse < t0 + n:
-            pitch, gap, amp = p
-            tick = self._needles(pitch)
-            at = (self.next_pulse - t0) / SR
-            self._mix((tick[0], tick[1]), amp * PULSE_LEVEL * 0.5, at, reverb=True)  # half into the room
-            self._mix((tick[0], None), amp * PULSE_LEVEL / 0.75, at, reverb=False)  # and the needles themselves
-            self.next_pulse += int(gap * SR)
-        while self.board is not None and self.phase in BEAT and self.beat_next < t0 + n:
-            self._beat((self.beat_next - t0) / SR)
-            self.beat_next += int(BEAT[self.phase] * SR)
-            self.beat_k += 1
+        while self.phase in STEP and self.step_next < t0 + n:  # the music, an eighth at a time (none once it died)
+            self._step((self.step_next - t0) / SR)
+            self.step_next += int(STEP[self.phase] * SR)
+            self.step_k += 1
         out = self.buf[:, :n].copy()
         self.buf[:, :-n] = self.buf[:, n:]
         self.buf[:, -n:] = 0

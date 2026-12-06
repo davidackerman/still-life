@@ -113,17 +113,21 @@ def test_it_says_when_comments_were_last_checked(state_dir):
 def test_the_soundtrack_follows_the_board():
     import numpy as np
     import stream_audio as sa
-    s = sa.Soundtrack()
-    s.set_phase("ALIVE")
+    s, same = sa.Soundtrack(), sa.Soundtrack()  # the music never stops: compare with the same music, no births
+    for x in (s, same):
+        x.set_phase("ALIVE")
     n = sa.SR // 10
-    quiet = np.frombuffer(b"".join(s.chunk(n) for _ in range(10)), "<i2")  # a second: pulse and chord only
+    quiet = np.frombuffer(b"".join(s.chunk(n) for _ in range(10)), "<i2")  # a second: the music only
+    for _ in range(10):
+        same.chunk(n)
     assert len(quiet) == 2 * n * 10 and np.abs(quiet).max() < 32767
     before = np.zeros((72, 128), np.uint8)
     after = before.copy()
     after[10:14, 20:24] = 1  # 16 cells born
     s.generation(before, after)
-    loud = np.frombuffer(b"".join(s.chunk(n) for _ in range(10)), "<i2")
-    assert np.sqrt((loud.astype(float) ** 2).mean()) > 2 * np.sqrt((quiet.astype(float) ** 2).mean())
+    loud = np.frombuffer(b"".join(s.chunk(n) for _ in range(10)), "<i2").astype(float)
+    base = np.frombuffer(b"".join(same.chunk(n) for _ in range(10)), "<i2").astype(float)
+    assert np.sqrt(((loud - base) ** 2).mean()) > 0.3 * np.sqrt((base ** 2).mean())  # the births are clearly heard
     s2 = sa.Soundtrack()
     s2.set_phase("ALIVE")
     s2.generation(before, after, steps=sa.MAX_STEP + 1)  # a jump, not a generation: no notes
@@ -1057,31 +1061,36 @@ def test_the_knit_look_draws_the_same_board_as_stitches(state_dir, monkeypatch):
     assert im.size == (stream.SW, stream.SH)
 
 
-def test_the_melody_plays_the_board_one_column_a_beat_and_livens_up_with_comments():
+def test_the_music_never_stops_and_the_board_seeds_its_tune():
     import numpy as np
     import stream_audio as sa
     n = sa.SR // 10
 
-    def run(board, comments=0, seconds=6):
+    def run(board, comments=0, seconds=8):
         s = sa.Soundtrack()
         s.set_phase("ALIVE")
         s.set_board(board)
         for _ in range(comments):
             s.landed(10, 128)
         pcm = np.frombuffer(b"".join(s.chunk(n) for _ in range(seconds * 10)), "<i2").astype(float)
-        return s, np.sqrt((pcm ** 2).mean())
-    empty = np.zeros((72, 128), np.uint8)
-    full = empty.copy()
-    full[20:40, :] = 1  # every column has cells: a note every beat
-    s0, quiet = run(empty)
-    s1, tune = run(full)
-    assert s1.beat_k == s0.beat_k >= 7  # a beat every 0.75 s, a column a beat
-    assert tune > 1.3 * quiet  # the empty board rests; the full one plays
-    s2, lively = run(full, comments=3)
-    assert s2.activity > s1.activity and lively > tune  # comments liven it up
+        return s, pcm
+    a = np.zeros((72, 128), np.uint8)
+    a[20:24, 30:34] = 1
+    b = a.copy()
+    b[50, 60] = 1  # one cell different
+    sa_, pa = run(a)
+    sa2, pa2 = run(a.copy())
+    sb, pb = run(b)
+    assert sa_.step_k >= 20  # an eighth every 0.375 s, all the time
+    half = sa.SR  # half a second of interleaved stereo
+    win = [np.sqrt((pa[k:k + half] ** 2).mean()) for k in range(3 * half, len(pa) - half, half)]  # (after the start)
+    assert min(win) > 0.3 * max(win)  # continuous: no silences
+    assert np.array_equal(pa, pa2) and not np.array_equal(pa, pb)  # the same board, the same tune; a change, a new one
+    sc, _ = run(a, comments=3)
+    assert sc.activity > sa_.activity  # comments liven it up
     s3 = sa.Soundtrack()
     s3.set_phase("DIED")
-    s3.set_board(full)
+    s3.set_board(a)
     for _ in range(20):
         s3.chunk(n)
-    assert s3.beat_k == 0  # no tune once it has died
+    assert s3.step_k == 0  # no music once it has died
