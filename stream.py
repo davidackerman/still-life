@@ -1097,7 +1097,7 @@ class Screen:
             except Exception as e:  # noqa: BLE001 - no stitches (a missing asset): the flat board, not a dead stream
                 log(f"knit look unavailable ({e!r}): drawing the flat board")
                 self.knit = False
-        self.demo_cell = DEMO_CELL + 1 if self.look3d else DEMO_CELL
+        self.demo_cell = DEMO_CELL + 1 if self.look3d or LOOK == "knit" else DEMO_CELL  # (stitches need a little room)
         self._view = None  # board3d.View, for the board's shape
         self._grid_shown = None  # in 3D: the last board drawn, and the one it changed from (cells rise from it)
         self._grid_before = None
@@ -1674,7 +1674,7 @@ class Screen:
             d.line(v.edge + v.edge[:1], fill=PHASE_COLOR[u.phase], width=3, joint="curve")
         if cam is not None:
             self._cam_label(d, cam)
-        self._films(d, now)
+        self._films(d, now, im)
         if playing:
             self._graph(d)
         # the banner goes last, over the move labels (which also steer clear of it)
@@ -2107,11 +2107,18 @@ class Screen:
             d.text((x0, mid + 40), s, font=f18, fill=color, anchor="lm")
             x0 += d.textlength(s, font=f18)
 
-    def _films(self, d, now: float) -> None:
+    def _films(self, d, now: float, im: Image.Image | None = None) -> None:
         """The legend's films, a frame each 1/DEMO_RATE s: so something always moves."""
         k = int(now * DEMO_RATE)
         color = PHASE_COLOR[ALIVE]
         c = self.demo_cell
+        if self.knit and im is not None:  # little knitted patches, as the board: green stitches on cream
+            names = knit_sprites(c)[0]
+            for x, top, film in self._demos:
+                on = np.asarray(film[k % len(film)], bool)
+                ids = np.where(on, names["green"], names["cream"]).astype(np.int32)
+                im.paste(Image.fromarray(knit_layout(ids, c)), (int(x), int(top)))
+            return
         if self.look3d:  # little blocks: a lit top standing up off a darker front and side
             base = np.array(color, float)
             top_c = tuple(int(min(255, v * 1.06 + 10)) for v in base)
