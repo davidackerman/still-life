@@ -106,18 +106,19 @@ TARGET_INK, TARGET_DIM = (120, 230, 255), 0.5  # the brackets; how much darker t
 REWIND_SOUND, REPLAY_SOUND = 0.15, 0.3  # their notes' level: they play many at once (~ one live generation)
 FADE_S = 0.6  # crossfade between generations
 TRAIL_STEPS = 8  # the newest tails fade on in 8 steps through a live generation (life.Trail)
-RIPPLE_S, TAG_S, GLOW_S = 3.0, 20, 600  # a new move: ripple, label (beside its cells, not on them), its cells lit
+RIPPLE_S, TAG_S, GLOW_S = 3.0, 60, 600  # a new move: ripple, label (beside its cells, not on them; a minute, so a glance catches it), its cells lit
 # What a comment did, for two hours after it landed (as the live page draws it): the board replayed without it,
-# compared with the real one, and a dashed box that follows the difference, with its command beside it. The
-# newest EFFECT_MAX generations that had comments land close together (a burst spread over the board gets no box:
-# one box round cells far apart says nothing).
-EFFECT_GENS, EFFECT_MAX, EFFECT_NEAR = 60, 3, 24
+# compared with the real one, and a dashed box that follows the difference, with its command beside it. A
+# generation's comments that landed close together share one box; spread over the board, each gets its own (one box
+# round cells far apart says nothing). The newest EFFECT_MAX boxes.
+EFFECT_GENS, EFFECT_MAX, EFFECT_NEAR = 60, 4, 24
 GHOST = (150, 156, 172)  # an eraser's shape ("glider 40,20 black"), outlined where its cells died, fading over GLOW_S
 SCREEN = (5, 6, 9)
 MUTED, LIGHT, WHITE = (125, 131, 145), (222, 225, 232), (255, 255, 255)
 ERASE_INK = (0, 0, 0)  # "black" in the legend: a black chip (CHIP_EDGE around it) with white letters
 CHIP_EDGE = (96, 102, 118)
-LEGEND = [("glider_se", "glider", "x,y ne|nw|se|sw"), ("block", "block", "x,y"), ("blinker", "blinker", "x,y"),
+LEGEND = [("glider_se", "glider", "x,y"),  # (its directions are on the live page: room for bigger words)
+          ("block", "block", "x,y"), ("blinker", "blinker", "x,y"),
           ("rpent", "rpent", "x,y"), ("acorn", "acorn", "x,y"), ("random", "random", "x,y"),
           (None, "cells", "x,y x,y …")]  # (pattern, what to type)
 DEMO_BOX, DEMO_CELL, DEMO_RATE = 9, 5, 4  # the legend's little films: 9 x 9 cells of 5 px, 4 generations a second
@@ -296,7 +297,7 @@ def live_paint(state_dir: str, u: Universe) -> tuple[np.ndarray | None, list]:
     r = h.fresh()
     base = None
     if picks:
-        h.goto(r, min(picks) - 1)
+        h.goto(r, min(g for g, _ in picks) - 1)
         base = copy.deepcopy(r)
     h.goto(r, u.generation)
     if not np.array_equal(r.grid, u.grid):  # the log and the state disagree: show no paint rather than wrong paint
@@ -323,29 +324,38 @@ def close_together(batch: list[dict], shape) -> bool:
                and min(abs(a[1] - b[1]), h - abs(a[1] - b[1])) <= EFFECT_NEAR for a in cs for b in cs)
 
 
-def effect_picks(h, gen: int) -> list[int]:
-    """The newest EFFECT_MAX generations of the last EFFECT_GENS whose comments landed close together."""
+def effect_picks(h, gen: int) -> list[tuple[int, tuple[int, ...]]]:
+    """What gets a box: [(generation, the indices of its moves)], newest first, at most EFFECT_MAX, from the last
+    EFFECT_GENS. A generation's moves that landed close together share one box; spread over the board, each move
+    that added life gets its own (an eraser's own outline already shows it)."""
     shape = tuple(h.genesis["shape"])
-    return sorted((g for g, b in h.batches.items() if gen - EFFECT_GENS < g <= gen and close_together(b, shape)),
-                  reverse=True)[:EFFECT_MAX]
+    out: list[tuple[int, tuple[int, ...]]] = []
+    for g in sorted((g for g in h.batches if gen - EFFECT_GENS < g <= gen), reverse=True):
+        b = h.batches[g]
+        if close_together(b, shape):
+            out.append((g, tuple(range(len(b)))))
+        else:
+            out += [(g, (i,)) for i, e in enumerate(b) if not e.get("erase") and e.get("cells")]
+    return out[:EFFECT_MAX]
 
 
-def effects_without(h, base: Universe, picks: list[int], gen: int) -> list[tuple[int, list[dict], Universe]]:
-    """For each of `picks`, the universe from `base` (the board just before the first of them) as if that
-    generation's comments never landed (every other move still landing), at `gen`."""
+def effects_without(h, base: Universe, picks: list[tuple[int, tuple[int, ...]]], gen: int) -> list[tuple[int, list[dict], Universe]]:
+    """For each of `picks` (a generation and some of its moves), the universe from `base` (the board just before the
+    first of them) as if those moves never landed (every other move still landing), at `gen`."""
     from universe import move_input
-    later = sorted(g for g in h.batches if min(picks) <= g <= gen)
+    later = sorted(g for g in h.batches if min(p[0] for p in picks) <= g <= gen)
     out = []
-    for g in picks:
+    for g, idxs in picks:
         u = copy.deepcopy(base)
         u.paint = None  # (only the cells count here)
         for x in later:
-            if x == g:
+            moves = [e for i, e in enumerate(h.batches[x]) if not (x == g and i in idxs)]
+            if not moves:
                 continue
             u.advance_to(x)
-            u.inject([move_input(e) for e in h.batches[x]])
+            u.inject([move_input(e) for e in moves])
         u.advance_to(gen)
-        out.append((g, h.batches[g], u))
+        out.append((g, [h.batches[g][i] for i in idxs], u))
     return out
 
 

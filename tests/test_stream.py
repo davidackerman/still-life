@@ -1034,7 +1034,18 @@ def test_what_a_comment_did_stays_boxed_for_two_hours_and_follows_the_difference
     assert not any(b[1].startswith("glider") for b in screen._effect_boxes((h, w)))
 
 
-def test_a_burst_of_comments_far_apart_gets_no_box():
+def test_a_burst_of_comments_far_apart_gets_a_box_per_move():
+    class H:
+        genesis = {"shape": [72, 128]}
+        batches = {100: [{"command": "acorn 10,10", "cells": [(10, 10)]}, {"command": "acorn 70,40", "cells": [(70, 40)]},
+                         {"command": "block 5,5 black", "cells": [(5, 5)], "erase": True}],
+                   90: [{"command": "acorn 10,10", "cells": [(10, 10)]}, {"command": "acorn 20,14", "cells": [(20, 14)]}],
+                   10: [{"command": "acorn 1,1", "cells": [(1, 1)]}]}
+    picks = stream.effect_picks(H, 100)
+    assert picks == [(100, (0,)), (100, (1,)), (90, (0, 1))]  # spread: one each (not the eraser); close: shared; old: none
+
+
+def test_a_burst_of_comments_far_apart_is_not_close_together():
     near = [{"command": "acorn 10,10", "cells": [(10, 10), (11, 10)]}, {"command": "acorn 20,14", "cells": [(20, 14)]}]
     far = [{"command": "acorn 10,10", "cells": [(10, 10)]}, {"command": "acorn 70,40", "cells": [(70, 40)]}]
     wrap = [{"command": "block 1,1", "cells": [(1, 1)]}, {"command": "block 126,1", "cells": [(126, 1)]}]
