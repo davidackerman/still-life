@@ -83,7 +83,8 @@ def test_nothing_before_the_hour_or_when_off(d):
     yt = DailyYT()
     tick.run(d, LAUNCH + 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")  # 13:00 UTC
     tick.run(d, LAUNCH + 11.5 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="off")  # 23:30, off
-    assert yt.uploads == [] and state(d)["daily"] == {}
+    rec = {k: v for k, v in state(d)["daily"].items() if k != "early_look"}  # (a look for a hand upload is fine)
+    assert yt.uploads == [] and rec == {}
 
 
 def test_live_posts_once_a_day_and_its_comments_count(d):
@@ -432,3 +433,53 @@ def test_a_failed_stream_retitle_is_noted_but_opens_no_issue(d, monkeypatch):
     ev = tick.run(d, LAUNCH + 13.1 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live", render_short=fake_render(calls))
     posted = [e for e in ev if e["type"] == "daily_short" and e.get("posted")]
     assert posted and "alert" not in posted[0] and "Retitling the live stream failed" in posted[0]["note"]
+
+
+def test_a_hand_upload_ahead_of_its_slot_is_adopted_as_soon_as_its_up(d, monkeypatch):
+    monkeypatch.setattr(daily, "SLOTS_ET", ONE_A_DAY[0])
+    monkeypatch.setattr(daily, "NOTIFY_SLOTS", ONE_A_DAY[1])
+    yt, calls, looks = DailyYT(), [], []
+    find = yt.find_upload
+    yt.find_upload = lambda marker: looks.append(marker) or find(marker)
+    live = dict(thumb_path=None, daily_mode="live", render_short=fake_render(calls))
+    tick.run(d, LAUNCH + 3600, lambda w: yt, KEY, thumb_path=None)
+    tick.run(d, LAUNCH + 8.5 * 3600, lambda w: yt, KEY, **live)  # 3:30 PM: too early to look
+    assert looks == []
+    tick.run(d, LAUNCH + 9.1 * 3600, lambda w: yt, KEY, **live)  # 4:06 PM: a look, nothing up yet
+    assert looks == ["still-life universe 1 day 1 slot 20"] and state(d)["config"]["extra_videos"] == []
+    assert daily.due(state(d), LAUNCH + 13.1 * 3600)  # the look leaves the slot to come untouched
+    yt.existing["still-life universe 1 day 1 slot 20"] = "HAND1"  # uploaded by hand with the slot's marker
+    tick.run(d, LAUNCH + 9.2 * 3600, lambda w: yt, KEY, **live)  # 4:12 PM: not 10 minutes since the last look
+    assert len(looks) == 1
+    ev = tick.run(d, LAUNCH + 9.3 * 3600, lambda w: yt, KEY, **live)  # 4:18 PM: found, adopted at once
+    assert len(looks) == 2 and state(d)["config"]["extra_videos"] == ["HAND1"]
+    s = state(d)
+    assert s["daily"]["video"] == "HAND1" and s["daily"]["slot"] == 20 and s["daily"]["day"] == 1
+    assert [v for v, _ in yt.posted] == ["HAND1"]  # its status comment now, not at 8 PM
+    assert len(yt.stream_titles) == 1 and yt.stream_titles[0].endswith("Day 1")  # the day's first Short retitles the stream
+    assert any(e["type"] == "daily_short" and e.get("posted") and e.get("early") for e in ev)
+    from store import Store
+    assert "HAND1" in tick.choose_extras(Store(d).load(KEY), [], LAUNCH + 9.4 * 3600, mark=False)[0]  # comments play
+    tick.run(d, LAUNCH + 13.1 * 3600, lambda w: yt, KEY, **live)  # 8:06 PM: the slot's Short is in already
+    tick.run(d, LAUNCH + 13.5 * 3600, lambda w: yt, KEY, **live)
+    assert yt.uploads == [] and calls == [] and [v for v, _ in yt.posted] == ["HAND1"] and len(looks) == 2
+
+
+def test_an_early_hand_uploads_own_status_comment_is_kept(d, monkeypatch):
+    monkeypatch.setattr(daily, "SLOTS_ET", ONE_A_DAY[0])
+    monkeypatch.setattr(daily, "NOTIFY_SLOTS", ONE_A_DAY[1])
+    yt = DailyYT()
+    yt.existing["still-life universe 1 day 1 slot 20"] = "HAND1"
+    yt.status_comment_on = lambda vid: "UgHand"  # posted by hand right after the upload
+    tick.run(d, LAUNCH + 10 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="live")  # 5 PM
+    assert state(d)["daily"]["video"] == "HAND1" and yt.posted == []
+
+
+def test_no_early_look_when_the_slots_short_is_in_or_not_live(d, monkeypatch):
+    monkeypatch.setattr(daily, "SLOTS_ET", ONE_A_DAY[0])
+    monkeypatch.setattr(daily, "NOTIFY_SLOTS", ONE_A_DAY[1])
+    yt, looks = DailyYT(), []
+    yt.find_upload = lambda marker: looks.append(marker)
+    tick.run(d, LAUNCH + 10 * 3600, lambda w: yt, KEY, thumb_path=None, daily_mode="dry")  # dry: never
+    tick.run(d, LAUNCH + 10.5 * 3600, lambda w: yt, KEY, thumb_path=None)  # off: never
+    assert looks == []

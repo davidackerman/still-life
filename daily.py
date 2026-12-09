@@ -42,6 +42,11 @@ NOTIFY_SLOTS = SLOTS_ET
 # (the day's two Shorts: 23 and 22 comments; the 3D tree Shorts at 8 PM on Nov 20-21: 5 and 2).
 # Tue Nov 24 (Day 17): a noon one as well, the 9-second Blender creature countdown (posted by hand into the slot).
 EXTRA_SLOTS = {"2026-11-22": (12,), "2026-11-24": (12,)}
+# A hand upload for a slot (its marker in the description) is looked for in the hours before that slot and adopted
+# as soon as it's up (adopt_early), so its comments play and its status comment goes up then, not at the slot.
+# Dec 2: the Day 25 evening Short went up at 6:36 PM and a comment at 6:51 PM waited for the 8 PM run.
+EARLY_HOURS = 4
+EARLY_EVERY_S = 600  # a look every 10 minutes: 2 quota units each, ~48 a day
 LIVE_ALERTS = False  # a GitHub issue for every Short that goes live: off for now (the owner, Nov 24)
 RECAP_HOURS = 24  # the first slot's recap; a later slot's covers the hours since the slot before it
 OUT = os.path.join("out", "daily.mp4")
@@ -257,11 +262,20 @@ def maybe_post(world, store, yt, now: float, mode: str, render_short=None, out: 
     vid = yt.find_upload(mark) or yt.upload_video(out, snippet(world, day, count, mark, total, getattr(yt, "video_id", None),
                                                                headline, what, hours, evening),
                                                        notify=at in NOTIFY_SLOTS + EXTRA_SLOTS.get(today(now), ()))
+    return _go_live(world, store, yt, now, vid, record, name, what, evening)
+
+
+def _go_live(world, store, yt, now: float, vid: str, record: dict, name: str, what: str, evening: bool,
+             extra: dict | None = None) -> list[dict]:
+    """A slot's Short is up (posted now, or found by its marker): register it so its comments play, post its
+    status comment (unless one was posted by hand), retitle the stream after the day's first slot. Returns events."""
+    day, at = record["day"], record["slot"]
+    extra = extra or {}
     if vid not in world.extra_videos:
         world.extra_videos.append(vid)
     world.video_names[vid] = f"the {name} Short"  # where its comments' moves came from, on the live page
     world.daily = {**record, "video": vid}
-    events = [{"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid}]
+    events = [{"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid, **extra}]
     store.save(world, events)  # recorded before anything else can fail: never posted twice
     try:
         # a hand upload's status comment may be up already (posted right after the upload, so it could be pinned
@@ -279,7 +293,7 @@ def maybe_post(world, store, yt, now: float, mode: str, render_short=None, out: 
             yt.set_stream_title(stream_title(world, day), critical=True)  # every night, and each failure opened an issue)
         except Exception as e:  # noqa: BLE001 - only a title: noted in the log, never an alert on its own
             retitle = f" Retitling the live stream failed ({e!r})."
-    event = {"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid, "posted": True}
+    event = {"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid, "posted": True, **extra}
     if retitle:
         event["note"] = retitle.strip()
     if LIVE_ALERTS or "failed" in tip:  # an issue (so an email) per Short only when asked for, or when its status comment failed
@@ -290,3 +304,43 @@ def maybe_post(world, store, yt, now: float, mode: str, render_short=None, out: 
     events = [event]
     store.save(world, events)
     return events
+
+
+def next_slot(now: float) -> tuple[int, float] | None:
+    """Today's next slot not begun yet: (its New York hour, when it begins), or None."""
+    d = dt.datetime.fromtimestamp(now, ET)
+    for s_ in slots(now):
+        start = d.replace(hour=s_, minute=0, second=0, microsecond=0).timestamp()
+        if start > now:
+            return s_, start
+    return None
+
+
+def adopt_early(world, store, yt, now: float, mode: str) -> list[dict]:
+    """A Short uploaded by hand ahead of its slot (with that slot's marker in its description) is adopted as
+    soon as a run finds it, not at the slot: its comments play from then on, its status comment goes up (unless
+    one was posted by hand), and the slot run then has nothing to do. Looked for every EARLY_EVERY_S in the
+    EARLY_HOURS before each slot (2 quota units a look). Returns events (already saved)."""
+    if mode != "live" or world.universe.phase == DIED or not hasattr(yt, "find_upload"):
+        return []
+    nxt = next_slot(now)
+    if nxt is None or nxt[1] - now > EARLY_HOURS * 3600:
+        return []
+    at, start = nxt
+    last = world.daily or {}
+    if (last.get("date") or "", last.get("slot") or 0) >= (today(now), at):  # that slot is done already
+        return []
+    if now - float(last.get("early_look") or 0) < EARLY_EVERY_S:
+        return []
+    world.daily = {**last, "early_look": now}  # the slot fields untouched: due() reads only those
+    # the day number the slot run would use (a hand upload carries the slot's marker, made for that moment)
+    day = int((world.universe.generation + (start - now) / world.gen_seconds) * world.gen_seconds // 86400) + 1
+    vid = yt.find_upload(marker(world, day, at))
+    if not vid:
+        store.save(world, [])  # only the time of the look
+        return []
+    evening = at != slots(now)[0]
+    name = f"Day {day} evening" if evening else f"Day {day}"
+    record = {"date": today(now), "slot": at, "day": day}
+    return _go_live(world, store, yt, now, vid, record, name, "hand", evening, extra={"early": True})
+

@@ -197,6 +197,12 @@ def run(state_dir: str, now: float, yt_factory, key: bytes, thumb_path: str | No
     mode = (daily_mode if daily_mode is not None else os.environ.get("DAILY_SHORT", "off")).strip().lower()
     if mode in ("dry", "live"):
         import daily
+        try:  # a hand upload ahead of its slot: adopted now (its own errors never touch the slot's record)
+            events += daily.adopt_early(world, store, yt, now, mode)
+        except Exception as e:  # noqa: BLE001 - the slot run still finds it by its marker
+            dev = [{"type": "daily_short", "error": repr(e)[:500], "early": True}]
+            store.save(world, dev)
+            events += dev
         try:
             events += daily.maybe_post(world, store, yt, now, mode, render_short=render_short)
         except Exception as e:  # noqa: BLE001 - no retry loop: the next slot is another try
