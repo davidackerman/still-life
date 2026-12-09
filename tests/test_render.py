@@ -12,20 +12,20 @@ def acorn():
 def test_titles_count_down_in_every_phase():
     u = acorn()
     stuck = u.forecast_stuck(30000)  # 1855: 2575 gens to death = 3 days, 13 hours, 50 minutes
-    assert render.title(u, stuck_gen=stuck) == "This Game of Life video dies in 3d 13h 45m if nobody comments"
-    assert render.title(u, stuck_gen=None, horizon_gens=30000) == "This Game of Life video dies in 42+ days if nobody comments"
+    assert render.title(u, stuck_gen=stuck) == "This Game of Life video dies in 3d 13h 45m if nobody comments · live title"
+    assert render.title(u, stuck_gen=None, horizon_gens=30000) == "This Game of Life video dies in 42+ days if nobody comments · live title"
     u.advance_to(1855)
-    assert render.title(u) == "This video dies in 1d 00h 00m: its universe is stuck in a loop"
+    assert render.title(u) == "This video dies in 1d 00h 00m: its universe is stuck in a loop · live title"
     u.advance_to(2575 - 25)
-    assert render.title(u) == "This video dies in 45m: its universe is stuck in a loop"
+    assert render.title(u) == "This video dies in 45m: its universe is stuck in a loop · live title"
     u.inject([{"cells": [[0, 0], [1, 0], [0, 1], [1, 1]]}])
-    assert render.title(u) == "This video might die in 45m: a comment broke the loop"
+    assert render.title(u) == "This video might die in 45m: a comment broke the loop · live title"
     u3 = acorn()
     u3.advance_to(2575 - 7)  # 14 minutes before the deadline
-    assert render.title(u3) == "This video dies in under 15m: its universe is stuck in a loop"
+    assert render.title(u3) == "This video dies in under 15m: its universe is stuck in a loop · live title"
     u2 = acorn()
     u2.advance_to(5000)
-    assert render.title(u2) == "This video died: its universe got stuck in a loop"
+    assert render.title(u2) == "This video died: its universe got stuck in a loop · live title"
 
 
 def test_duration_is_a_quarter_hour_clock():
@@ -108,9 +108,9 @@ def test_bigger_boards_still_make_a_1280x720_thumbnail(tmp_path):
 
 def test_saves_are_appended_and_the_title_stays_short():
     u = Universe(life.mask(life.centered("acorn")), flatline_gens())
-    assert render.title(u, stuck_gen=1855, saves=0).endswith("if nobody comments")
+    assert render.title(u, stuck_gen=1855, saves=0).endswith("if nobody comments · live title")
     t = render.title(u, stuck_gen=1855, saves=3)
-    assert t.endswith("if nobody comments · saved 3×") and len(t) <= 100
+    assert t.endswith("if nobody comments · saved 3× · live title") and len(t) <= 100
 
 
 def test_effect_suffix_reads_as_before_and_after():

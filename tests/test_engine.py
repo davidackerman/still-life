@@ -177,7 +177,7 @@ def test_forecast_is_cached_until_a_comment_changes_the_board(monkeypatch):
     yt.comments = [comment("a")]
     engine.tick(w, LAUNCH + 3600, yt)
     assert len(calls) == 2 and w.forecast["stuck_gen"] != 1855
-    assert yt.titles[-1].startswith("This Game of Life video dies in ") and yt.titles[-1].endswith("if nobody comments")
+    assert yt.titles[-1].startswith("This Game of Life video dies in ") and yt.titles[-1].endswith("if nobody comments · live title")
 
 
 def test_force_thumbnail_uploads_even_when_not_due():
@@ -330,7 +330,7 @@ def test_a_save_credits_the_comment_that_broke_the_loop():
         engine.tick(w, LAUNCH + t, yt)
     assert w.universe.phase == "ALIVE"
     assert w.recent[0] == "🫀 gen 2,575: SAVED, thanks to glider 4,20 ne (gen 1,875)"
-    assert w.saves == 1 and w.last_title.endswith(" · saved 1×")
+    assert w.saves == 1 and w.last_title.endswith(" · saved 1× · live title")
     assert w.contest_by is None  # cleared once it is ALIVE again
 
 

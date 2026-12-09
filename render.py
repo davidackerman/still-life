@@ -62,7 +62,12 @@ def title(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | None = N
     ALIVE needs the forecast (`stuck_gen`: when it would get stuck if nobody
     comments; None with `horizon_gens` = not within that many generations)."""
     base = _title(u, gen_seconds, stuck_gen, horizon_gens)
-    return f"{base} · saved {saves}×" if saves else base
+    base = f"{base} · saved {saves}×" if saves else base
+    # the video is weeks old but its title is the live countdown: say so (a viewer asked "1 month ago?", Dec 9)
+    return base + LIVE_TAG if len(base + LIVE_TAG) <= 100 else base
+
+
+LIVE_TAG = " · live title"  # last, so a phone cutting the title off loses nothing
 
 
 def _title(u: Universe, gen_seconds: int, stuck_gen: int | None, horizon_gens: int | None) -> str:
@@ -223,6 +228,12 @@ def thumbnail(u: Universe, path: str, highlight=(), gen_seconds: int = GEN_SECON
     # Reads top to bottom: "DIES IN 9 DAYS" / "if nobody comments · gen 385"
     d.text((36, H - 92), big, font=_font(size), fill=PHASE_COLOR[u.phase] + (255,), anchor="ls")
     d.text((40, H - 34), small, font=_font(small_size), fill=(235, 235, 240, 255), anchor="ls")
+    # top-left (YouTube's hover icons sit top-right): the title and this picture follow the live universe
+    tag = "LIVE TITLE · it updates itself"
+    tw = d.textlength(tag, font=_font(34))
+    d.rounded_rectangle([28, 26, 28 + tw + 40, 26 + 58], radius=14, fill=(0, 0, 0, 170))
+    d.ellipse([44, 46, 62, 64], fill=(235, 72, 72, 255))
+    d.text((72, 55), tag, font=_font(34), fill=(240, 240, 245, 255), anchor="lm")
     im = Image.alpha_composite(im, band).convert("RGB")
 
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
