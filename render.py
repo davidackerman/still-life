@@ -76,6 +76,9 @@ def _title(u: Universe, gen_seconds: int, stuck_gen: int | None, horizon_gens: i
     if u.phase == FLATLINING:
         return f"This video {VERB} in {duration(u.gens_left() * gen_seconds)}: its universe is stuck in a loop"
     if u.phase == CONTESTED:
+        if stuck_gen is not None:  # how long it lasts now if nobody else comments
+            when = duration((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)
+            return f"This video dies in {when} if nobody comments: a comment broke the loop"
         return f"This video might die in {duration(u.gens_left() * gen_seconds)}: a comment broke the loop"
     if stuck_gen is not None:
         when = duration((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)
@@ -155,6 +158,8 @@ def headline(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | None 
     if u.phase == FLATLINING:
         return "STUCK IN A LOOP", f"dies {when(u.deadline_gen)} unless a comment breaks it"
     if u.phase == CONTESTED:
+        if stuck_gen is not None:
+            return "A COMMENT BROKE THE LOOP", f"if nobody comments, it dies {when(stuck_gen + u.flatline_gens)}"
         return "A COMMENT BROKE THE LOOP", f"it lives if still changing {when(u.deadline_gen)}"
     if stuck_gen is not None:
         return f"DIES {day(stuck_gen + u.flatline_gens)}", f"if nobody comments · gen {u.generation:,}"
@@ -171,6 +176,9 @@ def _headline_countdown(u: Universe, gen_seconds: int, stuck_gen: int | None,
         left = big_left(u.gens_left() * gen_seconds)
         if u.phase == FLATLINING:
             return f"DIES IN {left}", f"stuck in a loop · gen {u.generation:,}"
+        if stuck_gen is not None:
+            left = big_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)
+            return f"DIES IN {left}", f"a comment broke the loop · if nobody comments · gen {u.generation:,}"
         return f"MIGHT DIE IN {left}", f"a comment broke the loop · gen {u.generation:,}"
     if stuck_gen is not None:
         big = "DIES IN " + big_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)
@@ -369,6 +377,9 @@ def pinned_status(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | 
         return (f"{EMOJI[FLATLINING]} FLATLINING · stuck in a loop: this video dies in "
                 f"{coarse_left(u.gens_left() * gen_seconds)} unless a comment breaks it")
     if u.phase == CONTESTED:
+        if stuck_gen is not None:
+            return (f"{EMOJI[CONTESTED]} A COMMENT BROKE THE LOOP · this video now dies in "
+                    f"{coarse_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)} if nobody comments")
         return (f"{EMOJI[CONTESTED]} CONTESTED · a comment broke the loop. If it's still changing in "
                 f"{coarse_left(u.gens_left() * gen_seconds)}, it lives")
     if stuck_gen is not None:

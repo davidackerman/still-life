@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 import admission
 import commands
 import render
-from universe import ALIVE, DIED, GEN_SECONDS, Universe, move_input, target_generation
+from universe import ALIVE, CONTESTED, DIED, GEN_SECONDS, Universe, move_input, target_generation
 
 # Writes cost 50 units each and are most of the daily quota, so they are paced by
 # the clock, not by how often the bot runs.
@@ -196,6 +196,14 @@ def refresh_forecast(world: World) -> dict | None:
     future is fixed, so this is recomputed only after an injection changes the
     board, a phase change, or when an empty forecast's horizon runs low."""
     u = world.universe
+    if u.phase == CONTESTED:  # a comment broke the loop: how long it lasts now if nobody else comments
+        key = [u.history_base, u.phase]
+        f = world.forecast
+        if f is None or f["key"] != key:
+            death = u.forecast_death(FORECAST_GENS)
+            world.forecast = {"key": key, "stuck_gen": None if death is None else death - u.flatline_gens,
+                              "horizon": u.generation + FORECAST_GENS, "death_gen": death}
+        return world.forecast
     if u.phase != ALIVE:
         world.forecast = None
         return None
@@ -212,20 +220,27 @@ def refresh_forecast(world: World) -> dict | None:
 def comment_effects(u: Universe, items: list[dict], before: int | None | bool = False) -> list[dict | None]:
     """What each injection in `items` does to the universe's lifespan, if nobody
     else comments: an "effect" event (when it would get stuck, before -> after)
-    per board-changing injection, None otherwise. Only while ALIVE: during a
-    countdown, the phase events say what a comment did. Works on a copy.
+    per board-changing injection, None otherwise. In a countdown too (FLATLINING,
+    CONTESTED): "stuck" is then when it dies minus the 24 h countdown, so a comment
+    that breaks the loop shows the time it added. Works on a copy.
     `before` is the current forecast if already known (False: compute it)."""
-    if u.phase != ALIVE:
+    if u.phase == DIED:
         return [None] * len(items)
+
+    def stuck_of(v):
+        if v.phase == ALIVE:
+            return v.forecast_stuck(FORECAST_GENS)
+        death = v.forecast_death(FORECAST_GENS)
+        return None if death is None else death - v.flatline_gens
     if before is False:
-        before = u.forecast_stuck(FORECAST_GENS)
+        before = stuck_of(u)
     probe, out = copy.deepcopy(u), []
     for it in items:
         ev = probe.inject([it])[0]
-        if not ev["changed"] or probe.phase != ALIVE:
+        if not ev["changed"] or probe.phase == DIED:
             out.append(None)
             continue
-        after = probe.forecast_stuck(FORECAST_GENS)
+        after = stuck_of(probe)
         out.append({"type": "effect", "gen": ev["gen"], "command": it["command"], "before": before,
                     "after": after, "horizon": FORECAST_GENS})
         before = after
@@ -537,9 +552,12 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
                         events.append(effects[k])
                     k += 1
             done = [e for e in effects if e]
-            if done and u.phase == ALIVE:  # the last effect's forecast is the new forecast
-                world.forecast = {"key": [u.history_base, u.phase], "stuck_gen": done[-1]["after"],
+            if done and u.phase in (ALIVE, CONTESTED):  # the last effect's forecast is the new forecast
+                after = done[-1]["after"]
+                world.forecast = {"key": [u.history_base, u.phase], "stuck_gen": after,
                                   "horizon": u.generation + FORECAST_GENS}
+                if u.phase == CONTESTED:
+                    world.forecast["death_gen"] = None if after is None else after + u.flatline_gens
             world.highlight.update(tuple(c) for q in group if not q.get("erase") for c in q["cells"])  # new life only
         events += u.advance_to(target)
 

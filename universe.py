@@ -165,6 +165,24 @@ class Universe:
             seen.add(h)
         return None
 
+    def forecast_death(self, max_gens: int) -> int | None:
+        """If nobody comments: the generation this universe would die at, in any phase, or None if not within
+        max_gens of a forecast. CONTESTED settles one way or the other within its deadline (stuck again ->
+        FLATLINING with a deadline; still changing at the deadline -> ALIVE), so a copy is run until it does.
+        Read-only; display use only."""
+        if self.phase == DIED:
+            return self.died_gen
+        if self.phase == FLATLINING:
+            return self.deadline_gen
+        if self.phase == ALIVE:
+            stuck = self.forecast_stuck(max_gens)
+            return None if stuck is None else stuck + self.flatline_gens
+        import copy
+        probe = copy.deepcopy(self)
+        while probe.phase == CONTESTED:
+            probe.advance_to(probe.generation + 1)
+        return probe.forecast_death(max_gens)
+
     def gens_left(self) -> int | None:
         if self.deadline_gen is None or self.phase not in (FLATLINING, CONTESTED):
             return None

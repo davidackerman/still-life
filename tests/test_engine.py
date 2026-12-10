@@ -753,3 +753,15 @@ def test_each_move_says_where_it_came_from():
     ev = engine.tick(world(), LAUNCH + 60, yt)
     via = {e["command"]: e.get("via") for e in ev if e["type"] == "injection"}
     assert via == {"block 1,1": "MAIN", "block 9,9": "SHORT1", "block 20,20": "chat"}
+
+
+def test_a_comment_in_the_countdown_shows_the_time_it_added():
+    from universe import Universe, flatline_gens
+    import life
+    u = Universe(life.mask(life.centered("acorn")), flatline_gens())
+    u.advance_to(2575 - 25)  # stuck since 1,855, dies at 2,575
+    blk = {"command": "block 0,0", "cells": [[0, 0], [1, 0], [0, 1], [1, 1]]}
+    [eff] = engine.comment_effects(u, [blk])
+    assert (eff["before"], eff["after"]) == (1855, 2552)  # a new loop at 2,552: 24 h from there
+    assert render.effect_suffix(eff, u.flatline_gens, 120) == " · 50m → 1d 0h"
+    assert u.phase == "FLATLINING"  # (worked on a copy)

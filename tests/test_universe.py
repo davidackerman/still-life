@@ -301,3 +301,28 @@ def test_replay_roundtrip_with_an_eraser():
     assert any(e.get("killed") for e in log if e["type"] == "injection")
     r, replayed = replay(seed, 720, batches, 3000)
     assert replayed == log and r.hash == u.hash
+
+
+def test_forecast_death_in_every_phase_matches_running_it_out():
+    import copy
+
+    def run_out(u):  # when it really dies with nobody commenting
+        v = copy.deepcopy(u)
+        v.advance_to(u.generation + 500)
+        return v.died_gen
+    u = flatlining()
+    assert u.forecast_death(400) == 12 == run_out(u)
+    for piece in (lone_cell(), far_block()):  # back into the old loop (old deadline) / a new loop (fresh one)
+        u = flatlining()
+        u.advance_to(5)
+        u.inject([piece])
+        assert u.phase == CONTESTED
+        assert u.forecast_death(400) == run_out(u) and u.generation == 5 and u.phase == CONTESTED  # read-only
+    u = flatlining()
+    u.advance_to(5)
+    u.inject([lone_cell()])
+    assert u.forecast_death(400) == 12
+    u = flatlining()
+    u.advance_to(5)
+    u.inject([far_block()])
+    assert u.forecast_death(400) == 17

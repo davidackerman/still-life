@@ -146,3 +146,18 @@ def test_each_move_has_a_little_film_and_they_all_start_again_together():
     for burst in ("rpent", "acorn", "random", "cells"):
         assert films[burst][-1].sum() > 0  # still going when it starts again
     assert render.demo("rpent") is render.demo("rpent")  # made once
+
+
+def test_a_broken_loop_says_how_long_it_lasts_if_nobody_comments():
+    u = acorn()
+    u.advance_to(2575 - 25)
+    u.inject([{"cells": [[0, 0], [1, 0], [0, 1], [1, 1]]}])  # breaks the loop; it settles into a new one
+    stuck = u.forecast_death(30000) - u.flatline_gens
+    assert render.title(u, stuck_gen=stuck) == ("This video dies in 1d 00h 00m if nobody comments: "
+                                                "a comment broke the loop · live title")
+    assert render.headline(u, stuck_gen=stuck, launch_time=1800000000) == (
+        "A COMMENT BROKE THE LOOP", "if nobody comments, it dies Tue 4:04 PM ET")
+    assert render.pinned_status(u, stuck_gen=stuck) == (
+        "🟡 A COMMENT BROKE THE LOOP · this video now dies in ~1 day if nobody comments")
+    # (without a forecast: the old wording)
+    assert render.title(u) == "This video might die in 45m: a comment broke the loop · live title"

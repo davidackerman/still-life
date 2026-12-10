@@ -149,6 +149,7 @@ async function load() {
     S = {
       h, w, gen: u.generation, phase: u.phase, hash: u.hash,
       deadline: u.deadline_gen, died: u.died_gen, flatGens: u.flatline_gens,
+      forecastDeath: ((d.display || {}).forecast || {}).death_gen ?? null,  // the bot's: when it dies if nobody comments (a broken loop)
       launch: d.config.launch_time, genSec: d.config.gen_seconds,
       grid: LifeCore.decode(u.grid, h, w),
       highlight: new Set((d.display.highlight || []).map(([x, y]) => y * w + x)),
@@ -687,7 +688,7 @@ function draw(gen) {
   const left = lifeAt(gen);
   $("left").textContent = left == null || st.phase === "DIED" ? ""
     : !isFinite(left) ? "weeks left"
-    : st.phase === "ALIVE" ? `${fmtSpan(left)} left`
+    : st.phase === "ALIVE" || (st.phase === "CONTESTED" && S.forecastDeath != null && gen >= S.gen) ? `${fmtSpan(left)} left`
     : st.phase === "FLATLINING" ? `dies in ${fmtSpan(left)}` : `decided in ${fmtSpan(left)}`;
   let right = st.phase === "DIED" ? `died at gen ${(st.died ?? gen).toLocaleString()}` : `Gen ${gen.toLocaleString()}`;
   if (mode !== "live") {  // the past: when, and how long ago (press LIVE to come back)
@@ -721,6 +722,8 @@ function lifeSteps() {
 function lifeAt(gen) {
   const st = statusAt(gen);
   if (st.phase === "DIED") return 0;
+  if (st.phase === "CONTESTED" && gen >= S.gen && S.forecastDeath != null)  // a comment broke the loop
+    return Math.max(0, S.forecastDeath - gen) * S.genSec;
   if (st.phase !== "ALIVE") return st.deadline != null ? Math.max(0, st.deadline - gen) * S.genSec : null;
   if (!TL) return null;
   LIFE = LIFE || lifeSteps();
@@ -1243,6 +1246,8 @@ function forecast() {
     f.textContent = `This universe died at generation ${S.died.toLocaleString()}, on ${fmtTime(genTime(S.died))}.`;
   } else if (S.phase === "FLATLINING") {
     f.textContent = `It is stuck in a loop. Unless a comment breaks it, it dies on ${fmtTime(genTime(S.deadline))}.`;
+  } else if (S.phase === "CONTESTED" && S.forecastDeath != null) {
+    f.textContent = `A comment broke the loop. If nobody else comments, it now dies around ${fmtTime(genTime(S.forecastDeath))}. One comment changes all of that.`;
   } else if (S.phase === "CONTESTED") {
     f.textContent = `A comment broke the loop, and it can't die right now. If it is still changing on ${fmtTime(genTime(S.deadline))}, it lives; if it falls back into the old loop, it dies then.`;
   } else {

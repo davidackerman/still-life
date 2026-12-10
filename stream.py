@@ -383,6 +383,8 @@ def death_gen(snap: Snapshot) -> int | None:
     u = snap.u
     if u.phase == DIED:
         return u.died_gen
+    if u.phase == CONTESTED and snap.forecast and snap.forecast.get("death_gen") is not None:
+        return snap.forecast["death_gen"]  # a comment broke the loop: when it dies now if nobody else comments
     if u.phase in (FLATLINING, CONTESTED):
         return u.deadline_gen
     if snap.forecast and snap.forecast.get("stuck_gen") is not None:
@@ -404,7 +406,7 @@ def countdown_text(snap: Snapshot, now: float) -> str | None:
     if g is None or snap.u.phase == DIED:
         return None
     t = clock(int(snap.launch + g * snap.gen_seconds - now))
-    return {ALIVE: f"in {t}", FLATLINING: f"{t} left", CONTESTED: f"{t} to go"}[snap.u.phase]
+    return {ALIVE: f"in {t}", FLATLINING: f"{t} left", CONTESTED: f"{t} left"}[snap.u.phase]
 
 
 def time_left_curve(snap: Snapshot) -> tuple[list[tuple[int, int]], list[tuple[int, int, int]]]:
@@ -1896,7 +1898,8 @@ class Screen:
         elif part == "race":
             line1, line2 = "THE FUTURE · if nobody comments", f"{at(f.u.generation)} · {live}"
         elif part == "loop":
-            hours = f.u.flatline_gens * f.G // 3600
+            # (a broken loop that falls back into it keeps its old deadline: fewer hours than a fresh flatline)
+            hours = round(((f.dies - f.stuck) if f.dies is not None else f.u.flatline_gens) * f.G / 3600)
             if f.stuck_now:
                 line1, line2 = "IT'S STUCK IN A LOOP", f"a comment can break it · {live}"
             else:
@@ -1991,7 +1994,7 @@ class Screen:
         d.text((x + 26, y + 14), "LIVE", font=font("bold", 24), fill=WHITE, anchor="lm")
         d.text((x + 100, y + 14), f"universe #{snap.universe_no}", font=font("regular", 22), fill=MUTED, anchor="lm")
         y += 64
-        stuck = snap.forecast["stuck_gen"] if snap.forecast and u.phase == ALIVE else None
+        stuck = snap.forecast["stuck_gen"] if snap.forecast and u.phase in (ALIVE, CONTESTED) else None
         big, small = render.headline(u, snap.gen_seconds, stuck, FORECAST_GENS if snap.forecast else None, snap.launch)
         small = re.sub(r" · gen [\d,]+$", "", small)
         size = fit(d, big, "bold", 54, COL_W, 34)
