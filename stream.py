@@ -1889,7 +1889,7 @@ class Screen:
         """What the future shows: when it gets there, the loop, the day it dies."""
         f = self.future
         top = self._box(shape)[1]
-        at = lambda g: render._at(f.launch, g, f.G, "%a %I:%M %p").replace(" 0", " ")  # noqa: E731
+        at = lambda g: render._at(f.launch, g, f.G, "%a %b %d, %I:%M %p")  # noqa: E731  (the date: it can be days off)
         live = f"live again in {max(0, int(f.start + FUTURE_S - now))} s"
         part = f.part(now)
         if f.stuck is None:

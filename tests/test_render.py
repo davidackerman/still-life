@@ -156,7 +156,7 @@ def test_a_broken_loop_says_how_long_it_lasts_if_nobody_comments():
     assert render.title(u, stuck_gen=stuck) == ("This video dies in 1d 00h 00m if nobody comments: "
                                                 "a comment broke the loop · live title")
     assert render.headline(u, stuck_gen=stuck, launch_time=1800000000) == (
-        "A COMMENT BROKE THE LOOP", "if nobody comments, it dies Tue 4:04 PM ET")
+        "A COMMENT BROKE THE LOOP", "if nobody comments, it dies Tue Jan 19, 4:04 PM ET")
     assert render.pinned_status(u, stuck_gen=stuck) == (
         "🟡 A COMMENT BROKE THE LOOP · this video now dies in ~1 day if nobody comments")
     # (without a forecast: the old wording)

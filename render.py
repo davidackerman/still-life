@@ -159,7 +159,8 @@ def headline(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | None 
         return "STUCK IN A LOOP", f"dies {when(u.deadline_gen)} unless a comment breaks it"
     if u.phase == CONTESTED:
         if stuck_gen is not None:
-            return "A COMMENT BROKE THE LOOP", f"if nobody comments, it dies {when(stuck_gen + u.flatline_gens)}"
+            on = _at(launch_time, stuck_gen + u.flatline_gens, gen_seconds, "%a %b %d, %I:%M %p ET")  # can be days off
+            return "A COMMENT BROKE THE LOOP", f"if nobody comments, it dies {on}"
         return "A COMMENT BROKE THE LOOP", f"it lives if still changing {when(u.deadline_gen)}"
     if stuck_gen is not None:
         return f"DIES {day(stuck_gen + u.flatline_gens)}", f"if nobody comments · gen {u.generation:,}"

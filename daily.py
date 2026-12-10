@@ -160,6 +160,8 @@ def snippet(world, day: int, count: int, mark: str, total: int | None = None, ma
         fate = f"it's due to die {render._at(world.launch_time, f['stuck_gen'] + u.flatline_gens, G, '%a %b %d')} if nobody comments."
     elif u.phase == "FLATLINING":
         fate = f"it's stuck in a loop: it dies {render._at(world.launch_time, u.deadline_gen, G, '%a %I:%M %p ET')} unless a comment breaks it."
+    elif u.phase == "CONTESTED" and f and f.get("death_gen") is not None:
+        fate = f"a comment has broken its loop: it's due to die {render._at(world.launch_time, f['death_gen'], G, '%a %b %d')} if nobody comments."
     elif u.phase == "CONTESTED":
         fate = f"a comment has broken its loop: it lives if it's still changing {render._at(world.launch_time, u.deadline_gen, G, '%a %I:%M %p ET')}."
     else:
