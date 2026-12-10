@@ -109,11 +109,13 @@ const BASE = new URLSearchParams(location.search).get("base")
 const COLOR = { ALIVE: "#78e6a0", FLATLINING: "#f05a5a", CONTESTED: "#fac850", DIED: "#7a7a87" };
 // The colors a move can paint its cells, by paint index (History.COLORS order), as render.PAINT.
 const PAINT = [null, "#f24848", "#ff9632", "#fae13c", "#468cff", "#aa69ff", "#ff6ec8", "#3cdceb"];
-// The board's look, as on the stream: "knit" (a knitted sweater, the stream's and the sweater Shorts'), "3d" (lit blocks
-// on a tipped floor: board3d.js) or "flat" (a square per cell). The button cycles them; the choice is remembered.
-let LOOK = "knit";
-try { const l = localStorage.getItem("still-life-look-2"); if (l === "3d" || l === "flat" || l === "knit") LOOK = l; } catch (e) { /* knit, then */ }
-let LOOK3D = LOOK === "3d", KNIT = LOOK === "knit";
+// The board's look, as on the stream: "zen" (a raked zen garden, a stone per living cell: the stream's and the zen
+// garden Shorts'), "knit" (a knitted sweater, as the sweater Shorts), "3d" (lit blocks on a tipped floor: board3d.js)
+// or "flat" (a square per cell). The button cycles them; the choice is remembered.
+let LOOK = "zen";
+try { const l = localStorage.getItem("still-life-look-3"); if (l === "3d" || l === "flat" || l === "knit" || l === "zen") LOOK = l; } catch (e) { /* zen, then */ }
+let LOOK3D = LOOK === "3d", KNIT = LOOK === "knit", ZEN = LOOK === "zen";
+const STILL = matchMedia("(prefers-reduced-motion: reduce)").matches;  // (then no petals drifting)
 let CELL = 10;  // px per cell; smaller on bigger boards (set from the state's shape)
 const POLL_MS = 60000, FORECAST_GENS = 30000;
 
@@ -370,7 +372,7 @@ function drawRipples(rips) {
       const pad = 1.2 * CELL;
       const bx = r.box.x0 * CELL - pad, by = r.box.y0 * CELL - pad;
       const bw = (r.box.x1 - r.box.x0 + 1) * CELL + 2 * pad, bh = (r.box.y1 - r.box.y0 + 1) * CELL + 2 * pad;
-      ctx.strokeStyle = KNIT ? "rgba(70, 44, 30, 0.85)" : "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = Math.max(1.5, CELL * 0.22);
+      ctx.strokeStyle = KNIT || ZEN ? "rgba(70, 44, 30, 0.85)" : "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = Math.max(1.5, CELL * 0.22);
       ctx.setLineDash([CELL * 0.8, CELL * 0.5]);
       ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, CELL) : ctx.rect(bx, by, bw, bh); ctx.stroke();
       below = by + bh < canvas.height * 0.75;
@@ -581,17 +583,18 @@ function drawRipples3d(rips, v) {
   placeTags();
 }
 
-const NEXT_LOOK = { knit: "3d", "3d": "flat", flat: "knit" };
+const NEXT_LOOK = { zen: "knit", knit: "3d", "3d": "flat", flat: "zen" };
 function showLook() {
   const b = $("look"), next = NEXT_LOOK[LOOK];
-  b.textContent = { "3d": "◆ 3D", flat: "▦ Flat", knit: "🧶 Knit" }[next];
-  b.setAttribute("aria-label", { "3d": "Show the board in 3D", flat: "Show the board flat", knit: "Show the board knitted" }[next]);
+  b.textContent = { "3d": "◆ 3D", flat: "▦ Flat", knit: "🧶 Knit", zen: "🪷 Zen" }[next];
+  b.setAttribute("aria-label", { "3d": "Show the board in 3D", flat: "Show the board flat", knit: "Show the board knitted",
+    zen: "Show the board as a zen garden" }[next]);
   liveEl.classList.toggle("b3", LOOK3D);
 }
 $("look").addEventListener("click", () => {
   LOOK = NEXT_LOOK[LOOK];
-  LOOK3D = LOOK === "3d"; KNIT = LOOK === "knit";
-  try { localStorage.setItem("still-life-look-2", LOOK); } catch (e) { /* this visit only */ }
+  LOOK3D = LOOK === "3d"; KNIT = LOOK === "knit"; ZEN = LOOK === "zen";
+  try { localStorage.setItem("still-life-look-3", LOOK); } catch (e) { /* this visit only */ }
   Stats.track("look" + LOOK);
   if (!LOOK3D && S) { canvas.width = S.w * CELL; canvas.height = S.h * CELL; }
   V3 = prev3 = rise3 = null;
@@ -643,6 +646,180 @@ function drawKnit(gen, g, st, paint, T, frac, rips, lit) {
   drawRipples(rips);
 }
 
+// The zen garden, as the stream's (stream.board_zen, zen_look.py): pale raked sand, a round satin stone per living
+// cell, the rake lines circling the stones. The tiles were baked once (zen/: zen_look.export): a sand tile per cell for
+// which of its 8 neighbours hold stones (their rings and shadows reach into it) and how deep a dimple it has where a
+// stone just sank, and the stones drawn over their sand. Unpainted stones are granite, jade, rose quartz or red jasper
+// by a hash of their place (as the stream's), painted ones a muted tint of the paint, a dead garden's grey. Live, a
+// newborn stone rises out of the sand and a dying one sinks, and a few cherry petals drift across.
+const ZEN_A = { sand: null, stones: null, meta: null, bySize: {} };
+(function loadZen() {
+  const done = () => { if (S && zenReady()) render(); };
+  const sand = new Image(); sand.onload = () => { ZEN_A.sand = sand; done(); }; sand.src = "zen/sand.png";
+  const st = new Image(); st.onload = () => { ZEN_A.stones = st; done(); }; st.src = "zen/stones.png";
+  fetch("zen/atlas.json").then((r) => r.json()).then((m) => { ZEN_A.meta = m; done(); }).catch(() => { /* knit or flat */ });
+})();
+function zenReady() { return !!(ZEN_A.sand && ZEN_A.stones && ZEN_A.meta); }
+function zenTiles(cell) {  // the tiles scaled to `cell` px, once per size: {sand: [1280 canvases], stones: [...]}
+  if (!ZEN_A.bySize[cell]) {
+    const m = ZEN_A.meta, c0 = m.cell;
+    const one = (img, sx, sy) => {
+      const c = document.createElement("canvas"); c.width = c.height = cell;
+      const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+      x.drawImage(img, sx, sy, c0, c0, 0, 0, cell, cell);
+      return c;
+    };
+    const sand = [], stones = [];
+    for (let t = 0; t < 1280; t++) sand.push(one(ZEN_A.sand, (t % m.per_row) * c0, Math.floor(t / m.per_row) * c0));
+    for (let t = 0; t < 2 * m.nc * m.nv; t++) stones.push(one(ZEN_A.stones, t * c0, 0));
+    ZEN_A.bySize[cell] = { sand, stones };
+  }
+  return ZEN_A.bySize[cell];
+}
+const zenHash = (x, y) => (x * 92821 + y * 68917 + x * y * 12391) % 1000;  // as zen_look.place_hash
+function zenMineral(x, y, p) {  // paint p (0 none): its tint; else the place's own stone
+  if (p) return ZEN_A.meta.unpainted + p - 1;
+  const d = zenHash(x, y) % 10;
+  return d < 4 ? 0 : d < 7 ? 1 : d < 9 ? 2 : 3;  // granite 40%, jade 30%, rose quartz 20%, red jasper 10%
+}
+// Paint a w x h garden of `cell` px at (ox, oy): on(x, y) holds a stone (the garden wraps), mineral(x, y, i), dimple(i)
+// 0..3, scale(i) a stone's size (rising or sinking; 1 at rest, 0 none) or null for all at rest.
+function zenPaint(c, ox, oy, w, h, cell, on, mineral, dimple, scale) {
+  const t = zenTiles(cell), nv = ZEN_A.meta.nv, NB = ZEN_A.meta.nb;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let nb = 0;
+    for (let k = 0; k < 8; k++) if (on((x + NB[k][1] + w) % w, (y + NB[k][0] + h) % h)) nb |= 1 << k;
+    const i = y * w + x, px = ox + x * cell, py = oy + y * cell, s = scale ? scale(i) : on(x, y) ? 1 : 0;
+    c.drawImage(t.sand[on(x, y) ? 1024 + nb : nb * 4 + dimple(i)], px, py);
+    if (s <= 0) continue;
+    const spr = t.stones[mineral(x, y, i) * nv + Math.floor(zenHash(x, y) / 10) % nv];
+    if (s >= 1) { c.drawImage(spr, px, py); continue; }
+    const d = cell * s;
+    c.globalAlpha = Math.min(1, s * 1.4);
+    c.drawImage(spr, px + (cell - d) / 2, py + (cell - d) / 2, d, d);
+    c.globalAlpha = 1;
+  }
+}
+let zrise = null, prevZ = null;  // live, a new generation: {from, gen, t0}; the last board drawn {gen, grid}
+function drawZen(gen, g, st, paint, T, frac, rips, lit) {
+  const { h, w } = S, dead = st.phase === "DIED", now = performance.now();
+  if (mode === "live" && prevZ && gen === prevZ.gen + 1 && prevZ.grid.length === g.length && !dead) {
+    zrise = { from: prevZ.grid, gen, t0: now };
+    requestAnimationFrame(zenRiseFrame);
+  }
+  if (zrise && (zrise.gen !== gen || mode !== "live")) zrise = null;
+  prevZ = { gen, grid: g };
+  const r = zrise ? Math.min(1, (now - zrise.t0) / RISE_MS) : 1, e = r * r * (3 - 2 * r);
+  const from = r < 1 ? zrise.from : null;
+  zenPaint(ctx, 0, 0, w, h, CELL, (x, y) => g[y * w + x],
+    (x, y, i) => dead ? ZEN_A.meta.grey : zenMineral(x, y, paint && paint[i] ? paint[i] : (from && !g[i] && T ? T.col[i] : 0)),
+    (i) => {  // the tails: a dimple where a stone sank, shallower as it fades (as the stream's)
+      if (!T || g[i]) return 0;
+      const d = gen - T.last[i] + frac;
+      if (d < 1 || d > TRAIL_GENS + 1) return 0;
+      const a = TRAIL_MAX * Math.pow(Math.max(0, 1 - (d - 1) / TRAIL_GENS), 1.6);
+      return a > 0.2 ? 3 : a > 0.1 ? 2 : a > 0.01 ? 1 : 0;
+    },
+    from ? (i) => (g[i] ? (from[i] ? 1 : 0.3 + 0.7 * e) : (from[i] ? 1 - e : 0)) : null);
+  if (dead) {  // a dead garden goes still and grey
+    ctx.save(); ctx.globalCompositeOperation = "saturation"; ctx.globalAlpha = 0.8;
+    ctx.fillStyle = "#808080"; ctx.fillRect(0, 0, w * CELL, h * CELL); ctx.restore();
+  }
+  drawRipples(rips);
+  petalsBase(dead);
+}
+function zenRiseFrame() {
+  if (!zrise || !S || mode !== "live") return;
+  draw(zrise.gen);
+  if (zrise && performance.now() - zrise.t0 < RISE_MS) requestAnimationFrame(zenRiseFrame);
+}
+// A few cherry petals drifting across the garden, turning as they go (as the stream's zen_look.Petals): drawn over
+// a copy of the board as last drawn, so a frame costs one copy and ten little shapes, whatever the board.
+const PETALS = { base: null, dead: true, raf: 0, last: 0, list: Array.from({ length: 10 }, (_, k) => {
+  const r = (n) => { const v = Math.sin(k * 127.1 + n * 311.7) * 43758.5453; return v - Math.floor(v); };
+  return { x: r(1), y: r(2), sp: 9 + 7 * r(3), ang: 0.15 + 0.3 * r(4), sw: 6 + 8 * r(5), swT: 5 + 4 * r(6), ph: 6.3 * r(7),
+           spin: (r(8) - 0.5) + (r(9) < 0.5 ? -0.25 : 0.25), tipF: 0.08 + 0.12 * r(10), tipP: 6.3 * r(11),
+           col: ["#f59eb8", "#fff0ee", "#e87a9e"][Math.floor(r(12) * 3)], size: 0.85 + 0.3 * r(13) };
+}) };
+function petalsOn() { return ZEN && !LOOK3D && !STILL && !PETALS.dead && zenReady() && !!S; }
+function petalsBase(dead) {  // the board just drawn: keep a copy to draw the petals over, and draw them now
+  PETALS.dead = dead;
+  if (!petalsOn()) return;
+  if (!PETALS.base) PETALS.base = document.createElement("canvas");
+  const b = PETALS.base;
+  if (b.width !== canvas.width || b.height !== canvas.height) { b.width = canvas.width; b.height = canvas.height; }
+  b.getContext("2d").drawImage(canvas, 0, 0);
+  drawPetals(performance.now() / 1000);
+  if (!PETALS.raf) PETALS.raf = requestAnimationFrame(petalFrame);
+}
+function drawPetals(t) {
+  const W = canvas.width, H = canvas.height, k = CELL / 11;  // (sized as on the stream, against a cell)
+  for (const p of PETALS.list) {
+    let x = p.x * W + p.sp * k * Math.cos(p.ang) * t, y = p.y * H + p.sp * k * Math.sin(p.ang) * t;
+    y += p.sw * k * Math.sin(2 * Math.PI * t / p.swT + p.ph);
+    x = ((x % W) + W) % W; y = ((y % H) + H) % H;
+    const L = 8.5 * k * p.size, tip = 1 - 0.75 * Math.abs(Math.sin(2 * Math.PI * p.tipF * t + p.tipP)) ** 2;
+    ctx.save();
+    for (const [dx, dy, col, a] of [[2 * k, 3 * k, "#000", 0.16], [0, 0, p.col, 0.97]]) {  // its shadow, then it
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.translate(x + dx, y + dy); ctx.rotate(2 * Math.PI * p.spin * t); ctx.scale(1, tip);
+      ctx.globalAlpha = a; ctx.fillStyle = col;
+      ctx.beginPath();  // a teardrop, a little notch at its wide end
+      ctx.moveTo(L, 0);
+      ctx.bezierCurveTo(L * 0.4, L * 0.75, -L * 0.9, L * 0.7, -L, L * 0.12);
+      ctx.lineTo(-L * 0.8, 0);
+      ctx.lineTo(-L, -L * 0.12);
+      ctx.bezierCurveTo(-L * 0.9, -L * 0.7, L * 0.4, -L * 0.75, L, 0);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+function petalFrame(ts) {
+  PETALS.raf = 0;
+  if (!petalsOn() || !PETALS.base || PETALS.base.width !== canvas.width) return;
+  if (ts - PETALS.last >= 33) {  // ~30 a second
+    PETALS.last = ts;
+    ctx.drawImage(PETALS.base, 0, 0);
+    drawPetals(ts / 1000);
+    blitFs();
+  }
+  PETALS.raf = requestAnimationFrame(petalFrame);
+}
+// The legend's little films in zen: zoomed in on their stones, as the stream's (Screen._film_window): a small pattern
+// (glider, block, blinker) in a window a cell wider than it all round, following it; a burst in the middle 7 x 7.
+const ZEN_WIN = {};
+function zenWindow(name, frames) {
+  if (!ZEN_WIN[name]) {
+    const box = 9;
+    const extent = (sums) => {  // the shortest run round the torus holding every stone on one axis, and its middle
+      const on = []; sums.forEach((v, k) => { if (v) on.push(k); });
+      if (!on.length) return [0, 0];
+      let g = 0, gap = -1;
+      for (let j = 0; j < on.length; j++) { const d = (j + 1 < on.length ? on[j + 1] : on[0] + box) - on[j]; if (d > gap) { gap = d; g = j; } }
+      const ext = box - gap + 1, start = on[(g + 1) % on.length];
+      return [ext, start + (ext - 1) / 2];
+    };
+    const spans = frames.map((f) => {
+      const rows = new Array(box).fill(0), cols = new Array(box).fill(0);
+      for (let i = 0; i < box * box; i++) if (f[i]) { rows[Math.floor(i / box)]++; cols[i % box]++; }
+      return [extent(rows), extent(cols)];
+    });
+    const e = Math.max(...spans.map(([sy, sx]) => Math.max(sy[0], sx[0])));
+    const n = e <= 5 ? e + 2 : 7;
+    const md = (v) => ((Math.round(v) % box) + box) % box;
+    const wins = spans.map(([sy, sx]) => (e <= 5 && sy[0] ? [md(sy[1] - (n - 1) / 2), md(sx[1] - (n - 1) / 2)]
+                                                           : [(box - n) >> 1, (box - n) >> 1]));
+    ZEN_WIN[name] = { n, wins };
+  }
+  return ZEN_WIN[name];
+}
+function zenFilm(x, name, frames, k, W) {
+  const { n, wins } = zenWindow(name, frames), f = frames[k], [y0, x0] = wins[k], cp = Math.ceil(W / n);
+  const o = cp + (n * cp - W) / 2, at = (xx, yy) => f[((y0 - 1 + yy + 9) % 9) * 9 + (x0 - 1 + xx + 9) % 9];
+  zenPaint(x, -o, -o, n + 2, n + 2, cp, at, (xx, yy) => zenMineral(xx, yy, 0), () => 0, null);
+}
+
 // The flat board: a square per cell, as before the 3D look.
 function drawFlat(gen, g, st, paint, T, frac, rips, lit) {
   const { h, w } = S;
@@ -680,6 +857,7 @@ function draw(gen) {
   const rips = ripplesAt(gen, g), lit = new Set();
   for (const r of rips) for (const i of r.born) lit.add(i);
   if (LOOK3D) draw3d(gen, g, st, paint, T, frac, rips, lit);
+  else if (ZEN && zenReady()) drawZen(gen, g, st, paint, T, frac, rips, lit);
   else if (KNIT && knitReady()) drawKnit(gen, g, st, paint, T, frac, rips, lit);
   else drawFlat(gen, g, st, paint, T, frac, rips, lit);
   blitFs();
@@ -1145,6 +1323,7 @@ function drawFilm(c, k) {
   const frames = History.film(c.dataset.film, 9), f = frames[k % frames.length], px = +c.dataset.px, x = c.getContext("2d");
   x.fillStyle = "#0a0c10"; x.fillRect(0, 0, c.width, c.height);
   if (LOOK3D) { Board3D.film(x, f, 9, px, rgbOf(COLOR.ALIVE)); return; }  // little blocks, as on the stream
+  if (ZEN && zenReady()) { zenFilm(x, c.dataset.film, frames, k % frames.length, c.width); return; }  // little zen gardens
   if (KNIT && knitReady()) { knitPaint(x, 9, 9, px, (i) => (f[i] ? "green" : "cream")); return; }  // little knitted patches
   x.fillStyle = COLOR.ALIVE;
   for (let i = 0; i < f.length; i++) if (f[i]) x.fillRect((i % 9) * px, Math.floor(i / 9) * px, px - 1, px - 1);

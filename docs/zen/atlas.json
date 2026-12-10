@@ -1,0 +1,59 @@
+{
+ "cell": 24,
+ "per_row": 64,
+ "nc": 12,
+ "nv": 3,
+ "order": [
+  "granite",
+  "jade",
+  "rose quartz",
+  "red jasper",
+  "red",
+  "orange",
+  "yellow",
+  "blue",
+  "purple",
+  "pink",
+  "cyan",
+  "grey"
+ ],
+ "grey": 11,
+ "unpainted": 4,
+ "nb": [
+  [
+   -1,
+   -1
+  ],
+  [
+   -1,
+   0
+  ],
+  [
+   -1,
+   1
+  ],
+  [
+   0,
+   -1
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   1,
+   -1
+  ],
+  [
+   1,
+   0
+  ],
+  [
+   1,
+   1
+  ]
+ ],
+ "sand": "dead cell: nb*4 + dimple (0..3); round a stone: 1024 + nb. nb bit k: NB[k] = [dy, dx] holds a stone",
+ "stones": "one row: (small ? nc*nv : 0) + mineral*nv + shape, RGBA, drawn over the sand round a stone",
+ "hash": "(x*92821 + y*68917 + x*y*12391) % 1000; mineral: d = h % 10, d<4 granite, <7 jade, <9 rose quartz, else red jasper; shape: floor(h/10) % nv; paint p (1..7): mineral unpainted + p - 1; a dead world: grey"
+}

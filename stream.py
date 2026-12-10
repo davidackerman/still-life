@@ -43,6 +43,7 @@ import explainer as ex
 import life
 import render
 import stream_audio
+import zen_look
 from engine import FORECAST_GENS
 from render import BG, GRID, HIGHLIGHT, PHASE_COLOR
 from universe import ALIVE, CONTESTED, DIED, FLATLINING, Universe, target_generation
@@ -59,7 +60,10 @@ RECENT_H, RECENT_SHARE = 6, 0.45
 # if the machine falls behind (YouTube's guidance is 30).
 IN_FPS, OUT_FPS = 10, int(os.environ.get("STREAM_FPS", "30"))
 PRESET = os.environ.get("X264_PRESET", "veryfast")  # the preset barely matters for this picture
-LOOK = os.environ.get("STREAM_LOOK", "knit").strip().lower()  # "knit": the flat board as a knitted sweater, as the sweater Shorts (board_knit); "3d": the board as lit blocks on a tipped floor (board3d.py); "flat"
+# The board's look: "zen" the flat board as a raked zen garden, a round stone per living cell, as the zen garden Shorts
+# (board_zen, zen_look.py); "knit" the flat board as a knitted sweater, as the sweater Shorts (board_knit); "3d" the
+# board as lit blocks on a tipped floor (board3d.py); "flat"
+LOOK = os.environ.get("STREAM_LOOK", "zen").strip().lower()
 RISE_STEPS = 6  # in 3D, a new generation's cells rise (and dying ones sink) in this many steps over FADE_S
 # In 3D the screen times its own drawing. The live board changes only every few seconds
 # (a generation, a tail fading on, a move): when one takes longer than LOOK_BUDGET_S (the
@@ -125,7 +129,7 @@ DEMO_BOX, DEMO_CELL, DEMO_RATE = 9, 5, 4  # the legend's little films: 9 x 9 cel
 MAIN_VIDEO = "oFWeLMe4bhI"  # universe #1; later universes keep their video in state.json
 INGEST = "rtmps://a.rtmps.youtube.com/live2/"
 CODE = ("stream.py", "stream_audio.py", "short.py", "render.py", "universe.py", "life.py", "explainer.py", "engine.py",
-        "commands.py", "admission.py", "store.py", "board3d.py")  # a change to these restarts the stream
+        "commands.py", "admission.py", "store.py", "board3d.py", "zen_look.py")  # a change to these restarts the stream
 
 
 def log(msg: str) -> None:
@@ -680,6 +684,32 @@ def knit_layout(ids: np.ndarray, cell: int) -> np.ndarray:
     return tiles[inv.reshape(h, w)].transpose(0, 2, 1, 3, 4).reshape(h * cell, w * cell, 3)
 
 
+# The zen garden look (as the zen garden Shorts): pale raked sand, a round satin river stone per living cell, the rake
+# lines circling each stone (zen_look.py: tiles baked once per cell size, numpy only, laid out with one gather).
+# Unpainted stones are granite, jade, rose quartz or red jasper by their place; painted ones a muted mineral tint of
+# the paint; where a stone just sank the sand keeps a dimple for a while (the tails); a dead garden goes still and
+# grey. Between generations a newborn stone rises out of the sand and a dying one sinks (Screen.board).
+def _dimples(trail: tuple | None, phase: str, shape) -> np.ndarray:
+    """The tails as dimples in the sand: 3 where a stone just sank, shallower as it fades (life.Trail)."""
+    if trail is None or phase == DIED:
+        return np.zeros(shape, np.int32)
+    a = trail[0]  # (up to life.LIVE_TRAIL's 0.30 on the live board, TRAIL_MAX's 0.42 in the rewind)
+    return np.where(a > 0.2, 3, np.where(a > 0.1, 2, np.where(a > 0.01, 1, 0))).astype(np.int32)
+
+
+def board_zen(grid: np.ndarray, phase: str, lit: np.ndarray | None, paint: np.ndarray | None = None,
+              trail: tuple | None = None, ghost: np.ndarray | None = None, ghost_a: float = 1.0,
+              small: np.ndarray | None = None, alive: np.ndarray | None = None) -> np.ndarray:
+    """board_rgb's board, a zen garden (the same arguments and size; as the knitted look, the new cells' glow and an
+    eraser's ghost are left to the labels and boxes). `small`, `alive`: the half-way board between two generations
+    (stones in `small` half risen or half sunk; `alive` the stones then, old and new)."""
+    cell = geometry(grid.shape)[0]
+    dead = phase == DIED
+    on = grid == 1 if alive is None else alive
+    dimples = _dimples(trail, phase, grid.shape)
+    return zen_look.layout(on, zen_look.minerals(on, paint, dead), dimples, cell, small, dead)
+
+
 def centre_cells(cells, shape) -> tuple[float, float]:
     """A pattern's centre on the board, in cells (a cell's centre is +0.5), taking the torus wrap into account."""
     h, w = shape
@@ -1122,7 +1152,27 @@ class Screen:
             except Exception as e:  # noqa: BLE001 - no stitches (a missing asset): the flat board, not a dead stream
                 log(f"knit look unavailable ({e!r}): drawing the flat board")
                 self.knit = False
-        self.demo_cell = DEMO_CELL + 1 if self.look3d or LOOK == "knit" else DEMO_CELL  # (stitches need a little room)
+        self.zen = LOOK == "zen"  # the flat board, a zen garden (board_zen)
+        if self.zen:
+            try:
+                zen_look.tiles(geometry(snap.u.grid.shape)[0], smalls=True)  # (baked once, a few seconds; then on disk)
+            except Exception as e:  # noqa: BLE001 - the flat board, not a dead stream
+                log(f"zen look unavailable ({e!r}): drawing the flat board")
+                self.zen = False
+        self._petals = None  # the zen garden's drifting petals (zen_look.Petals), drawn over each frame
+        self._films_zoom: dict = {}  # the zen legend's films, zoomed in on their stones: film id -> its windows, and
+        # (film id, frame) -> that frame's picture
+        self._mid = None  # the zen board half way between the last two generations (stones half risen, half sunk)
+        self._zen_grid = None  # and the board it changed from: (alive, paint)
+        # (stitches and stones need a little room)
+        self.demo_cell = DEMO_CELL + 1 if self.look3d or LOOK in ("knit", "zen") else DEMO_CELL
+        if self.zen:  # the legend's films' tiles too, before the first frame
+            try:
+                for pattern, _, _ in LEGEND:
+                    zen_look.tiles(self._film_window(render.demo(pattern or "cells", DEMO_BOX))[1])
+            except Exception as e:  # noqa: BLE001
+                log(f"zen films unavailable ({e!r}): drawing the flat board")
+                self.zen = False
         self._view = None  # board3d.View, for the board's shape
         self._grid_shown = None  # in 3D: the last board drawn, and the one it changed from (cells rise from it)
         self._grid_before = None
@@ -1283,6 +1333,33 @@ class Screen:
         r = self.replay
         return self.after_replay if r and self.after_replay is not None and r.landed() else self.snap
 
+    @property
+    def light(self) -> bool:
+        """The board is light (cream wool, pale sand): the boxes and ripples on it in dark ink."""
+        return self.knit or self.zen
+
+    def petals(self):
+        """The zen garden's petals drifting over the board (None in the other looks): a cheap overlay on each frame
+        written (zen_look.Petals.draw), so the frame itself is drawn no more often than before."""
+        if not self.zen:
+            return None
+        shape = self.snap.u.grid.shape
+        cell, left, top = geometry(shape)
+        rect = (left, top, shape[1] * cell, shape[0] * cell)
+        if self._petals is None:
+            self._petals = zen_look.Petals(rect)
+        elif self._petals.rect != rect:  # a new universe, a new size: the same petals over its garden
+            self._petals.fit(rect)
+        return self._petals
+
+    def petals_on(self) -> bool:
+        """Not over a dead garden: it goes still."""
+        playing = self.rewind or self.replay or self.future
+        return (playing.u.phase if playing else self.snap.u.phase) != DIED
+
+    def _draw_board(self):
+        return board_zen if self.zen else board_knit if self.knit else board_rgb
+
     def _changed(self, now: float) -> None:
         self.prev = self.cur
         self.changed_at = now
@@ -1304,19 +1381,33 @@ class Screen:
         if playing:
             r = playing.u
             ghost = playing.ghost_mask() if hasattr(playing, "ghost_mask") else None
-            self.cur, self.cur_key = (board_knit if self.knit else board_rgb)(
+            self.cur, self.cur_key = self._draw_board()(
                 r.grid, r.phase, playing.lit_mask(), getattr(r, "paint", None), playing.trail.layer(r.grid), ghost), None
+            self._zen_grid, self._mid = None, None
             return self.cur
         u = self.snap.u
         lit, ghost, ghost_a, frac, k = self._live(now)
         if k != self.cur_key or self.cur is None:
             tails = self.snap.trail.layer(u.grid, frac) if self.snap.trail is not None else None
-            self.cur, self.cur_key = (board_knit if self.knit else board_rgb)(
+            self.cur, self.cur_key = self._draw_board()(
                 u.grid, u.phase, lit, self.snap.paint, tails, ghost, ghost_a), k
+            if self.zen:  # half way: the newborn stones half risen, the dying ones half sunk, every ring there
+                old, new = self._zen_grid, u.grid == 1
+                paint = self.snap.paint.copy() if self.snap.paint is not None else np.zeros(u.grid.shape, np.uint8)
+                if (old is not None and old[0].shape == new.shape and self.prev is not None
+                        and now - self.changed_at < FADE_S and u.phase != DIED and not np.array_equal(old[0], new)):
+                    sunk = old[0] & ~new  # (their paint as it was)
+                    self._mid = board_zen(u.grid, u.phase, lit, np.where(sunk, old[1], paint), tails,
+                                          small=old[0] != new, alive=old[0] | new)
+                self._zen_grid = (new, paint)
         a = (now - self.changed_at) / FADE_S
         if self.prev is not None and self.prev.shape == self.cur.shape and 0 <= a < 1:
+            mid = self._mid
+            if mid is not None and mid.shape == self.cur.shape:  # old -> half way -> new
+                return (self.prev * (1 - 2 * a) + mid * (2 * a) if a < 0.5
+                        else mid * (2 - 2 * a) + self.cur * (2 * a - 1)).astype(np.uint8)
             return (self.prev * (1 - a) + self.cur * a).astype(np.uint8)
-        self.prev = None
+        self.prev, self._mid = None, None
         return self.cur
 
     def _live(self, now: float):
@@ -1791,9 +1882,9 @@ class Screen:
                                        np.stack([np.linspace(x1, x0, n), np.full(n, y1)], 1),
                                        np.stack([np.full(n, x0), np.linspace(y1, y0, n)], 1)])
                 px = to_px(edge)
-                ink = (70, 44, 30, a) if self.knit else (255, 255, 255, a)  # dark on the cream knit
+                ink = (70, 44, 30, a) if self.light else (255, 255, 255, a)  # dark on the cream knit, the pale sand
                 for k in range(0, len(px) - 1, 2):  # dashed: every other short segment
-                    d.line([tuple(px[k]), tuple(px[k + 1])], fill=ink, width=3 if self.knit else 2)
+                    d.line([tuple(px[k]), tuple(px[k + 1])], fill=ink, width=3 if self.light else 2)
                 bx0, by0 = float(px[:, 0].min()), float(px[:, 1].min())
                 bx1, by1 = float(px[:, 0].max()), float(px[:, 1].max())
             else:
@@ -1966,7 +2057,7 @@ class Screen:
                 p = (age - k * 0.4) / (RIPPLE_S - 0.8)
                 if 0 < p < 1:
                     r = 8 + p * 130
-                    ink = ((70, 44, 30) if self.knit else (255, 255, 255)) + (int(230 * (1 - p)),)
+                    ink = ((70, 44, 30) if self.light else (255, 255, 255)) + (int(230 * (1 - p)),)
                     if self.look3d:  # a ring on the floor, as wide (in cells) as the flat board's
                         rc = r / cell
                         pts = v.at(np.stack([bx + rc * np.cos(ring), by + rc * np.sin(ring)], 1))
@@ -2078,7 +2169,8 @@ class Screen:
         snap, u = self.snap, self.snap.u
         x, y = BOARD_X, BOARD_Y + BOARD_H + 34
         width = COL_X - BOARD_X - 30  # the time-left graph has the corner
-        head = ("Every chat message knits new stitches. Some save it. Some kill it." if self.knit
+        head = ("Every chat message drops new stones. Some save it. Some kill it." if self.zen
+                else "Every chat message knits new stitches. Some save it. Some kill it." if self.knit
                 else "Every chat message adds cells. Some save it. Some kill it.")
         d.text((x, y), head, font=font("bold", 36), fill=WHITE, anchor="lt")
         try_one = f"try {render.suggestion(u)} (a quiet corner)   ·   " if u.phase != DIED else ""
@@ -2133,11 +2225,57 @@ class Screen:
             d.text((x0, mid + 40), s, font=f18, fill=color, anchor="lm")
             x0 += d.textlength(s, font=f18)
 
+    def _film_window(self, film):
+        """How the zen legend shows `film` big: (n, px a cell, each frame's window's top-left (y, x)). A small
+        pattern (glider, block, blinker) in a window a cell wider than it all round, following it as it moves (the
+        glider walks on the spot); a burst, which fills the box as it grows, in the middle 7 x 7."""
+        key = id(film)
+        if key not in self._films_zoom:
+            box = film[0].shape[0]
+
+            def extent(axis_sum):  # the shortest run round the torus holding every stone on one axis
+                on = np.nonzero(axis_sum)[0]
+                if not len(on):
+                    return 0, 0.0
+                gaps = np.diff(np.concatenate([on, [on[0] + box]]))
+                g = int(np.argmax(gaps))
+                start = on[(g + 1) % len(on)]
+                ext = box - gaps[g] + 1
+                return ext, start + (ext - 1) / 2  # (its middle, maybe past the box's edge: it wraps)
+            spans = [(extent(np.asarray(fr).sum(1)), extent(np.asarray(fr).sum(0))) for fr in film]
+            e = max(max(sy[0], sx[0]) for sy, sx in spans)
+            if e <= 5:
+                n = e + 2
+                wins = [(int(round(sy[1] - (n - 1) / 2)) % box, int(round(sx[1] - (n - 1) / 2)) % box)
+                        if sy[0] else ((box - n) // 2,) * 2 for sy, sx in spans]
+            else:
+                n = 7
+                wins = [((box - n) // 2,) * 2] * len(film)
+            cp = -(-DEMO_BOX * self.demo_cell // n)  # px a cell, so n cells cover the film's box
+            self._films_zoom[key] = (n, cp, wins)
+        return self._films_zoom[key]
+
     def _films(self, d, now: float, im: Image.Image | None = None) -> None:
         """The legend's films, a frame each 1/DEMO_RATE s: so something always moves."""
         k = int(now * DEMO_RATE)
         color = PHASE_COLOR[ALIVE]
         c = self.demo_cell
+        if self.zen and im is not None:  # little zen gardens, as the board: stones on raked sand, zoomed in on them
+            iw = DEMO_BOX * c
+            for x, top, film in self._demos:
+                f = k % len(film)
+                pic = self._films_zoom.get((id(film), f))
+                if pic is None:  # (each frame drawn once, then kept: a few hundred little pictures)
+                    n, cp, wins = self._film_window(film)
+                    (y0, x0), box = wins[f], film[f].shape[0]
+                    ys, xs = (y0 - 1 + np.arange(n + 2)) % box, (x0 - 1 + np.arange(n + 2)) % box  # (a cell round
+                    on = np.asarray(film[f], bool)[np.ix_(ys, xs)]  # it, so its edge stones' neighbours are right)
+                    big = zen_look.layout(on, zen_look.minerals(on, None, False), np.zeros(on.shape, np.int32), cp)
+                    o = cp + (n * cp - iw) // 2
+                    pic = Image.fromarray(np.ascontiguousarray(big[o:o + iw, o:o + iw]))
+                    self._films_zoom[(id(film), f)] = pic
+                im.paste(pic, (int(x), int(top)))
+            return
         if self.knit and im is not None:  # little knitted patches, as the board: green stitches on cream
             names = knit_sprites(c)[0]
             for x, top, film in self._demos:
@@ -2351,9 +2489,10 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
     draw, size, code = screen.compose, (SW, SH), CODE
     if tall:
         screen.zoom = False  # it draws the flat board: its replays stay on the whole board
-        screen.knit = False  # (its board is too small for stitches to read: the flat cells)
+        screen.knit = screen.zen = False  # (its board is too small for stitches or stones to read: the flat cells)
         import vertical
         draw, size, code = (lambda now: vertical.compose(screen, now)), (vertical.TW, vertical.TH), vertical.CODE
+    petals = screen.petals()  # (made now, before the first frame is due)
     audio_r = audio = None
     if sound:
         screen.sound = stream_audio.Soundtrack()
@@ -2408,6 +2547,7 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
     log(f"streaming universe #{snap.universe_no} from gen {snap.u.generation} ({snap.u.phase})"
         + (f", tall ({size[0]}x{size[1]}, {OUT_FPS} fps)" if tall else ""))
     t0, n, data, last_key, behind = time.monotonic(), 0, b"", None, 0.0
+    base = buf = None  # with the petals: the frame as drawn, and as written (the petals on it)
     try:
         while not puller.restart and (seconds is None or n < seconds * IN_FPS):
             now = time.time()
@@ -2423,7 +2563,17 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
                 behind = 0.0
             k = screen.key(now)
             if not data or k != last_key or screen.animating(now):
-                data, last_key = draw(now).tobytes(), k
+                frame, last_key = draw(now), k
+                if petals is None:
+                    data = frame.tobytes()
+                else:  # the petals go over it, and over the frames that repeat it, touching only their pixels
+                    base = np.asarray(frame)
+                    buf = base.copy()
+                    petals.forget()
+                    data = memoryview(buf.reshape(-1))
+            if petals is not None:
+                screen.petals()  # (fitted to the garden, should a new universe be another size)
+                petals.draw(buf, base, now, screen.petals_on())
             if audio:
                 try:
                     sound_q.put(screen.sound.chunk(per_frame), timeout=10)
@@ -2490,11 +2640,14 @@ def main(argv=None) -> int:
                                    bool(e.get("erase"))))
         os.makedirs(os.path.dirname(os.path.abspath(args.preview)), exist_ok=True)
         if args.tall:
-            screen.knit = False  # as the tall stream itself
+            screen.knit = screen.zen = False  # as the tall stream itself
             import vertical
             vertical.compose(screen, now).save(args.preview)
         else:
-            screen.compose(now).save(args.preview)
+            im = screen.compose(now)
+            if screen.petals() is not None and screen.petals_on():
+                im = Image.fromarray(screen.petals().over(np.asarray(im), now))
+            im.save(args.preview)
         print(args.preview)
         return 0
 

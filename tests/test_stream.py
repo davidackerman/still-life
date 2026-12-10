@@ -887,10 +887,10 @@ def test_in_3d_a_moves_label_and_ripple_land_on_its_cells(state_dir, monkeypatch
     assert screen.rewind is not None and screen.compose(now).size == (stream.SW, stream.SH)
 
 
-def test_knit_is_the_default_and_flat_still_draws(state_dir, monkeypatch):
+def test_zen_is_the_default_and_flat_still_draws(state_dir, monkeypatch):
     monkeypatch.delenv("STREAM_LOOK", raising=False)
     import importlib
-    assert importlib.reload(stream).LOOK == "knit"
+    assert importlib.reload(stream).LOOK == "zen"
     monkeypatch.setattr(stream, "LOOK", "flat")
     screen = stream.Screen(stream.load(state_dir, now=LAUNCH + 3700))
     assert not screen.look3d and screen.compose(LAUNCH + 3700).size == (stream.SW, stream.SH)
@@ -1070,6 +1070,61 @@ def test_the_knit_look_draws_the_same_board_as_stitches(state_dir, monkeypatch):
     monkeypatch.setattr(stream, "LOOK", "knit")
     im = stream.Screen(snap).compose(LAUNCH + 3700)
     assert im.size == (stream.SW, stream.SH)
+
+
+def test_the_zen_look_draws_the_same_board_as_stones(state_dir, monkeypatch, tmp_path):
+    monkeypatch.setenv("STILL_LIFE_CACHE", str(tmp_path))
+    monkeypatch.setattr(stream.zen_look, "_tiles", {})  # (baked afresh here, whatever ran before)
+    snap = stream.load(state_dir, now=LAUNCH + 3700)
+    u = snap.u
+    flat = stream.board_rgb(u.grid, u.phase, None, snap.paint, None, None)
+    zen = stream.board_zen(u.grid, u.phase, None, snap.paint, None, None)
+    assert zen.shape == flat.shape and zen.dtype == np.uint8
+    cell = stream.geometry(u.grid.shape)[0]
+    h, w = u.grid.shape
+    per_cell = zen.reshape(h, cell, w, cell, 3).astype(float)
+    centre = per_cell[:, cell // 2 - 1:cell // 2 + 2, :, cell // 2 - 1:cell // 2 + 2].mean((1, 3))  # each cell's middle
+    dead, alive = centre[u.grid == 0], centre[u.grid == 1]
+    assert dead.mean(0)[0] > 190 and dead.mean(0)[0] > dead.mean(0)[2]  # pale warm sand
+    assert alive.mean() < dead.mean() - 25  # a stone in every living cell
+    assert np.array_equal(stream.board_zen(u.grid, u.phase, None, snap.paint, None, None), zen)  # the same tiles
+    assert list(tmp_path.glob("zen_*.npy"))  # (and kept on disk for the next start)
+    gone = stream.board_zen(u.grid, stream.DIED, None, snap.paint, None, None)  # a dead garden: grey and still
+    assert np.abs(gone.astype(int) - gone.mean(2, keepdims=True)).max() < 25
+    # half way between two generations: a newborn stone is there but smaller, its ring already in the sand
+    g = np.zeros((h, w), np.uint8)
+    g[10, 10:13] = 1
+    nxt = stream.life.step(g)
+    mid = stream.board_zen(nxt, u.phase, None, None, None, None, small=g != nxt, alive=(g | nxt) == 1)
+    full = stream.board_zen(nxt, u.phase, None, None, None, None)
+    sand = stream.board_zen(np.zeros_like(g), u.phase, None, None, None, None)
+    born = [(y, x) for y, x in zip(*np.nonzero(nxt & ~g))]
+    y, x = born[0]
+    px = lambda im: im[y * cell:(y + 1) * cell, x * cell:(x + 1) * cell].astype(int)  # noqa: E731
+    stone_px = lambda im: (np.abs(px(im) - px(sand)).sum(2) > 60).sum()  # noqa: E731
+    assert 0 < stone_px(mid) < stone_px(full)
+    monkeypatch.setattr(stream, "LOOK", "zen")
+    screen = stream.Screen(snap)
+    assert screen.zen and screen.light
+    im = screen.compose(LAUNCH + 3700)
+    assert im.size == (stream.SW, stream.SH)
+    # the petals: drawn over a frame, touching only their own pixels, and put back exactly
+    base = np.asarray(im)
+    buf = base.copy()
+    petals = screen.petals()
+    petals.forget()
+    petals.draw(buf, base, LAUNCH + 3700.0)
+    changed = np.any(buf != base, axis=2)
+    assert 0 < changed.sum() < 0.01 * changed.size
+    ys, xs = np.nonzero(changed)
+    left, top = stream.geometry(u.grid.shape)[1:]
+    assert ys.min() >= top and xs.min() >= left and ys.max() < top + h * cell and xs.max() < left + w * cell
+    petals.draw(buf, base, LAUNCH + 3700.0, on=False)
+    assert np.array_equal(buf, base)
+    # the legend's films, zoomed in: a glider's stones fill much of its little garden
+    film = stream.render.demo("glider_se", stream.DEMO_BOX)
+    n, cp, wins = screen._film_window(film)
+    assert n == 5 and cp * n >= stream.DEMO_BOX * screen.demo_cell and len(wins) == len(film)
 
 
 def test_the_music_never_stops_and_the_board_seeds_its_tune():
