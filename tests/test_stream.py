@@ -1162,6 +1162,87 @@ def test_the_music_never_stops_and_the_board_seeds_its_tune():
     assert s3.step_k == 0  # no music once it has died
 
 
+def test_the_zen_look_has_the_zen_gardens_sound_and_the_others_keep_theirs():
+    import numpy as np
+    import stream_audio as sa
+    assert type(sa.make("zen")) is sa.ZenSoundtrack
+    assert all(type(sa.make(look)) is sa.Soundtrack for look in ("knit", "3d", "flat"))
+    n = sa.SR // 10
+
+    def run(look, board, seconds=8, events=None):
+        s = sa.make(look)
+        s.set_phase("ALIVE")
+        s.set_board(board)
+        if events:
+            events(s)
+        return s, np.frombuffer(b"".join(s.chunk(n) for _ in range(seconds * 10)), "<i2").astype(float)
+    a = np.zeros((72, 128), np.uint8)
+    a[20:24, 30:34] = 1
+    b = a.copy()
+    b[50, 60] = 1
+    _, pa = run("zen", a)
+    _, pa2 = run("zen", a.copy())
+    _, pb = run("zen", b)
+    assert np.array_equal(pa, pa2) and not np.array_equal(pa, pb)  # still the music made from the board
+    half = sa.SR
+    for swells in (False, True):  # B (the default: the handpan over the fuller bed) and A (with the bowl swells)
+        z = sa.make("zen")
+        z.SWELLS = swells
+        z.set_phase("ALIVE")
+        z.set_board(a)
+        pc = np.frombuffer(b"".join(z.chunk(n) for _ in range(140)), "<i2").astype(float)
+        win = [np.sqrt((pc[k:k + half] ** 2).mean()) for k in range(6 * half, len(pc) - half, half)]  # past the bed's fade-in
+        assert min(win) > 0.3 * max(win) and np.abs(pc).max() < 32767, swells  # continuous, never clipping
+    _, pk = run("knit", a)
+    rms = lambda x: np.sqrt((x[2 * 3 * half:] ** 2).mean())  # noqa: E731
+    _, pl = run("zen", a, 30)
+    _, pkl = run("knit", a, 30)
+    assert abs(20 * np.log10(rms(pl) / rms(pkl))) < 1.5  # as loud as the sweater's music (over 24 s: B breathes more)
+    # births (stone toks) are heard over the music; deaths are silent; nothing made of noise (no breeze, shh or swish)
+    before, after = np.zeros((72, 128), np.uint8), np.zeros((72, 128), np.uint8)
+    after[10:14, 20:24] = 1
+    _, gen = run("zen", a, 3, lambda s: s.generation(before, after))
+    _, still = run("zen", a, 3)
+    assert np.sqrt(((gen - still) ** 2).mean()) > 0.1 * np.sqrt((still ** 2).mean())
+    s = sa.make("zen")
+    s.set_phase("ALIVE")
+    s.generation(after, before)  # 16 cells die
+    assert not s.buf.any() and s.fire is None
+    # the handpan alone over the bed (no bowl swells): still continuous, still as loud
+    z = sa.make("zen")
+    z.SWELLS = False  # (the default; A, with the swells, is SWELLS = True)
+    z.set_phase("ALIVE")
+    z.set_board(a)
+    pz = np.frombuffer(b"".join(z.chunk(n) for _ in range(80)), "<i2").astype(float)
+    assert abs(20 * np.log10(rms(pz) / rms(pk))) < 3 and np.abs(pz).max() < 32767
+    # a comment lands: its toks, then the temple bell (its 293.66 Hz the strongest note of what the landing added)
+    s = sa.make("zen")
+    s.set_phase("ALIVE")
+    s.landed(64, 128)
+    x = s.buf[0, :int(2.5 * sa.SR)]
+    f = np.fft.rfftfreq(len(x), 1 / sa.SR)
+    spec = np.abs(np.fft.rfft(x))
+    assert abs(f[np.argmax(spec * (f > 150))] - sa.ZEN_BELL) < 3
+    # the wind chimes: now and then, well apart
+    s = sa.make("zen")
+    s.set_phase("ALIVE")
+    times = []
+    for _ in range(int(300 * 10)):  # five minutes
+        before_next = s.chime_next
+        s.chunk(n)
+        if s.chime_next != before_next:
+            times.append(before_next / sa.SR)
+    gaps = np.diff(times)
+    assert len(times) >= 4 and gaps.min() >= sa.ZEN_CHIME_EVERY[0]
+    # a dead garden: no music, the last bowl fades away
+    s = sa.make("zen")
+    s.set_phase("ALIVE")
+    s.set_phase("DIED")
+    for _ in range(80):
+        s.chunk(n)
+    assert s.step_k == 0 and np.abs(np.frombuffer(s.chunk(n), "<i2")).max() < 32767 * 10 ** (-45 / 20)
+
+
 def test_a_moves_label_says_where_it_came_from(state_dir):
     snap = stream.load(state_dir, now=LAUNCH + 3700)
     snap.video_names = {"abc123": "the Day 29 Short"}

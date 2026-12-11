@@ -10,7 +10,7 @@
 
 - 🧬 **A real Game of Life**, running around the clock: 128×72 cells on a torus, one generation every 2 minutes, from a 7-cell acorn.
 - 💬 **Every comment adds cells.** `glider 40,20 ne`, `acorn 64,30 red`, or just say anything, and add a color if you like. Replies count, and so do comments on the Shorts and messages in the live chat.
-- 🪷 **A zen garden.** The live stream and the live page draw the universe as pale raked sand with a round river stone in every living cell (jade, rose quartz, red jasper or speckled granite, or a soft tint of the color its comment gave it), the rake lines circling every stone and a few cherry petals drifting by, over a soft, continuous music-box tune whose variations the board itself keeps reseeding.
+- 🪷 **A zen garden.** The live stream and the live page draw the universe as pale raked sand with a round river stone in every living cell (jade, rose quartz, red jasper or speckled granite, or a soft tint of the color its comment gave it), the rake lines circling every stone and a few cherry petals drifting by, over a soft, continuous handpan tune whose variations the board itself keeps reseeding (stones tok as they're born, and a temple bell rings where a comment lands).
 - ⏳ **The video updates itself.** Its title counts down to its own death ("dies in 8d 21h 30m if nobody comments") and its thumbnail is the universe.
 - 🔁 **Left alone, it always gets stuck.** A finite universe must eventually repeat a state, and then it loops forever. That starts a 24-hour countdown.
 - ⚫ **If nobody breaks the loop, it dies.** An obituary video replays its life, the video goes private, and a bigger universe is born on the obituary.

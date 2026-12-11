@@ -18,6 +18,14 @@ made while the stream runs, one video frame's worth at a time.
   contested, it moves within seconds to one darker chord and holds it
 The notes go through the same soft reverb as the Shorts'. Notes are rendered
 once (with their reverb tails) and mixed in ahead of time.
+
+That is the cozy sweater palette (Soundtrack: the knitted, 3D and flat looks). The
+zen garden look (STREAM_LOOK=zen) has the zen sand Shorts' palette (ZenSoundtrack):
+the same music made from the board, the same moods, on a soft handpan over the bed
+(with slow singing-bowl swells, while SWELLS); no fire, a wind-chime cluster now and
+then; soft stone toks for births, silent deaths; its stones' toks and a temple bell
+where a comment lands; a warm bowl chord on a save; a low bowl fading out when it
+dies. Struck tones only, no noise. make(look) picks.
 """
 
 from __future__ import annotations
@@ -60,6 +68,10 @@ AHEAD_S = 14.0  # how far ahead notes can be mixed in
 
 
 class Soundtrack:
+    """The cozy sweater palette (the knitted, 3D and flat looks): felt piano, celesta, a fireplace, a chime."""
+    AMBIENT_LEVEL = FIRE_LEVEL
+    BED_GAIN = 1.0  # the chord bed's level (ZenSoundtrack raises it when the handpan plays alone)
+
     def __init__(self, seed: int = 3):
         self.rng = np.random.default_rng(seed)
         self.buf = np.zeros((2, int(AHEAD_S * SR)), np.float32)  # what is still to be played
@@ -217,8 +229,11 @@ class Soundtrack:
         picks = cells[self.rng.choice(count, size=k, replace=False)]
         for j, (y, x) in enumerate(sorted(picks.tolist(), key=lambda p: -p[0])):  # lowest on the board first
             f = notes[min(len(notes) - 1, int((h - 1 - y) / h * len(notes)))]
-            note = self._note((kind, f), f, *((2.0, 0.55) if kind == "born" else (1.0, 0.25)))
-            self._mix(note, loud / np.sqrt(k), delay + j * 0.055, pan=x / max(1, w - 1) * 1.4 - 0.7)
+            self._mix(self._cell_note(kind, f), loud / np.sqrt(k), delay + j * 0.055, pan=x / max(1, w - 1) * 1.4 - 0.7)
+
+    def _cell_note(self, kind: str, f: float):
+        """A born ("born") or dying ("died") cell's note at pitch f."""
+        return self._note((kind, f), f, *((2.0, 0.55) if kind == "born" else (1.0, 0.25)))
 
     def landed(self, x: float, w: int, gain: float = 1.0) -> None:
         """A comment landed at column x: a soft rising arpeggio (several: one after another)."""
@@ -227,23 +242,34 @@ class Soundtrack:
             return
         self.last_chime = start
         self.activity = min(1.0, self.activity + 0.35 * gain)  # a comment: the tune livens up
-        pan = x / max(1, w - 1) * 1.4 - 0.7
+        self._landing((start - self.t) / SR, x / max(1, w - 1) * 1.4 - 0.7, gain)
+
+    def _landing(self, at_s: float, pan: float, gain: float) -> None:
+        """A comment's sound, at_s from now: the chime."""
         for j, f in enumerate(CHIME):
-            self._mix(self._note(("chime", f), f, 2.5, 0.8), 0.04 * gain, (start - self.t) / SR + j * 0.09, pan)
+            self._mix(self._note(("chime", f), f, 2.5, 0.8), 0.04 * gain, at_s + j * 0.09, pan)
 
     def set_phase(self, phase: str) -> None:
         was, self.phase = self.phase, phase
         if was is None or was == phase:
             return
         if was == CONTESTED and phase == ALIVE:  # saved
-            for j, f in enumerate(SAVED):
-                note = self._note(("saved", f), f, 4.0, 1.6, attack=0.15, harmonics=((1, 1.0), (2, 0.15)))
-                self._mix(note, 0.035, 0.05 + j * 0.05)
-        if phase == DIED:  # the monitor flatlines
-            tt = np.arange(int(6 * SR)) / SR
-            tone = 0.03 * np.minimum(1, tt / 0.05) * np.clip((6 - tt) / 3, 0, 1) * np.sin(2 * np.pi * 880 * tt)
-            self._mix((tone.astype(np.float32), None), 1 / 0.75, 0.05, reverb=False)
+            self._saved()
+        if phase == DIED:
+            self._died()
         self.fast_until = self.t + int(FAST_S * SR)
+
+    def _saved(self) -> None:
+        """A comment saved it: a warm chord."""
+        for j, f in enumerate(SAVED):
+            note = self._note(("saved", f), f, 4.0, 1.6, attack=0.15, harmonics=((1, 1.0), (2, 0.15)))
+            self._mix(note, 0.035, 0.05 + j * 0.05)
+
+    def _died(self) -> None:
+        """It died: the monitor flatlines, one long fading tone."""
+        tt = np.arange(int(6 * SR)) / SR
+        tone = 0.03 * np.minimum(1, tt / 0.05) * np.clip((6 - tt) / 3, 0, 1) * np.sin(2 * np.pi * 880 * tt)
+        self._mix((tone.astype(np.float32), None), 1 / 0.75, 0.05, reverb=False)
 
     def chord(self, t: int | None = None) -> tuple[float, tuple]:
         """(root, notes) the bed is heading for at sample t."""
@@ -276,7 +302,7 @@ class Soundtrack:
             if kind == "root":
                 tone += 0.35 * np.sin(2 * w)  # its octave, so small speakers carry it
             swell = 0.65 + 0.35 * np.sin(2 * np.pi * (0.025 + (f % 7) * 0.007) * t + f) ** 2
-            out += (BED[kind] * (g0 + (g1 - g0) * ramp) * swell * tone).astype(np.float32)
+            out += (BED[kind] * self.BED_GAIN * (g0 + (g1 - g0) * ramp) * swell * tone).astype(np.float32)
 
     # -------------------------------------------------------------- output
     def chunk(self, n: int) -> bytes:
@@ -290,9 +316,167 @@ class Soundtrack:
         self.buf[:, :-n] = self.buf[:, n:]
         self.buf[:, -n:] = 0
         self._bed(out, t0, n)
-        if self.phase != DIED:  # the fire, while it lives
+        if self.phase != DIED and self.fire is not None:  # the fire, while it lives (the zen garden has none)
             idx = (t0 + np.arange(n)) % self.fire.shape[1]
-            out += FIRE_LEVEL * self.fire[:, idx]
+            out += self.AMBIENT_LEVEL * self.fire[:, idx]
         self.t += n
         pcm = np.tanh(DRIVE * out)
         return (pcm.T * 32767).astype("<i2").tobytes()
+
+
+# ------------------------------------------------------------------ the zen garden's palette
+# The zen sand v2 Shorts' sounds (proto finish_zen_v2.py, zen_short.py), for the zen garden look: the same music made
+# from the board (the bar-by-bar melody seeded by the board, the bed, the phase moods), played in other timbres. No
+# noise-based sounds at all (the owner, Dec 9: no breeze, no sand "shh", no swish): struck tones only.
+ZEN_CHIMES = (1174.66, 1318.51, 1479.98, 1760.0, 1975.53, 2349.32)  # v2's wind chimes: D major pentatonic, high
+ZEN_CHIME_EVERY = (28.0, 60.0)  # s between wind-chime clusters (spaced well apart), and never right after a landing
+ZEN_BELL = 293.66  # v2's temple bell (D4) where a comment lands
+BELL_PARTIALS = ((1, 1.0), (1.003, 0.6), (2.0, 0.35), (2.76, 0.25), (5.4, 0.08))  # its ring: a slow beat, inharmonic
+BOWL_PARTIALS = ((1, 1.0), (1.004, 0.5), (2.71, 0.16), (5.2, 0.04))  # a singing bowl: warm, a slow beat
+CHIME_PARTIALS = ((1, 1.0), (2.76, 0.45), (5.4, 0.22), (8.93, 0.08))
+
+
+def _partials(f0: float, dur: float, partials, attack: float, tau: float) -> np.ndarray:
+    """A struck tone of inharmonic partials (bells, bowls, chimes, toks), as v2's bell(): each partial dies away faster
+    the higher it is. Unit-ish level, float32."""
+    t = np.arange(int(dur * SR)) / SR
+    x = sum(a * np.sin(2 * np.pi * f0 * k * t + k) * np.exp(-t / (tau / k ** 0.6)) for k, a in partials)
+    return (x * np.minimum(1, t / attack)).astype(np.float32)
+
+
+class ZenSoundtrack(Soundtrack):
+    """The zen garden palette (STREAM_LOOK=zen): the melody on a soft handpan over the warm bed (SWELLS: with slow
+    singing-bowl swells for the broken chord), a soft wind-chime cluster now and then, soft stone toks for births (the
+    same voices, pitches and levels as the sweater's notes; deaths are silent), and where a comment lands its stones'
+    toks and v2's temple bell; a warm bowl chord on a save; a low bowl fading out when it dies. Wintery and calm,
+    nothing with a beat, no noise."""
+    SWELLS = False  # True: the broken chord as slow singing-bowl swells; False (the owner's pick, Dec 10): the handpan over the bed alone
+    MELODY_GAIN, ARP_GAIN = 0.88, 0.93  # the handpan and the bowls against the celesta and piano (equal loudness)
+    SOLO_GAIN = 0.95  # the handpan without the swells (with the fuller bed below: the same loudness as the others)
+    SOLO_BED = 1.8  # ... and the bed under it fuller, so the music doesn't dip between handpan notes
+
+    @property
+    def BED_GAIN(self) -> float:  # noqa: N802 - Soundtrack's class constant, as a property here
+        return 1.0 if self.SWELLS else self.SOLO_BED
+    TOK_GAIN = 3.2  # the toks against the births' notes they replace (peaks matched)
+    CHIME_LEVEL = 0.0075
+
+    def __init__(self, seed: int = 3):
+        super().__init__(seed)
+        self.chime_rng = np.random.default_rng(seed + 100)  # (its own: the cells' voices keep theirs)
+        self.chime_next = int(self.chime_rng.uniform(*ZEN_CHIME_EVERY) * SR)
+
+    # the timbres
+    def _celesta(self, f: float):  # the melody: a soft handpan (an octave and a compound fifth over it, a faint tine)
+        return self._note(("hp", round(f, 2)), f, 2.6, 0.62, attack=0.006,
+                          harmonics=((1, 1.0), (2, 0.3), (3, 0.1), (5.04, 0.03)))
+
+    def _piano(self, f: float):  # the broken chord: slow singing-bowl swells, no attack to make a beat
+        return self._note(("bowl", round(f, 2)), f, 3.4, 1.1, attack=0.22,
+                          harmonics=((1, 1.0), (1.004, 0.45), (2.71, 0.1)))
+
+    def _step(self, at_s: float) -> None:
+        j = self.step_k % 8
+        if j == 0:
+            self._new_bar()
+            self.activity *= 0.9
+        if self.SWELLS:
+            root, notes = self.chord(self.t - int(10 * SR))
+            voices = (root * 2, *[f * 2 for f in notes[:3]])
+            f = voices[ARP_ORDER[j] % len(voices)]
+            self._mix(self._piano(f), ARP * self.ARP_GAIN * (1.15 if j == 0 else 1.0), at_s, pan=(-0.3, 0.3)[j % 2])
+        k = self.bar[j] if j < len(self.bar) else None
+        if k is not None:
+            g = self.MELODY_GAIN if self.SWELLS else self.SOLO_GAIN
+            loud = MELODY * g * (0.85 + 0.3 * self.activity) * (1.15 if j == 0 else 1.0)
+            self._mix(self._celesta(self._scale()[k]), loud, at_s, pan=0.1)
+
+    def _fire(self):
+        return None  # no ambience: no breeze, no fire
+
+    def _struck(self, key, f0, dur, partials, attack, tau):
+        if key not in self._notes:
+            dry = _partials(f0, dur, partials, attack, tau)
+            pad = np.concatenate([dry, np.zeros(int(2.5 * SR), np.float32)])
+            self._notes[key] = (pad, ex._reverb(np.stack([pad, pad])))
+        return self._notes[key]
+
+    def _tok(self, f: float):
+        """A small stone set down on stone: a soft click (1500-2100 Hz, by pitch) and a short body at f; with the
+        reverb. Two sine partials each: no noise."""
+        key = ("tok", round(f, 2))
+        if key not in self._notes:
+            fc = 1500 + 600 * np.clip((f - 220) / 660, 0, 1)
+            dry = (0.17 * _partials(fc, 0.25, ((1, 1.0), (1.73, 0.5)), 0.0012, 0.018)  # (a soft touch: no snap)
+                   + 0.12 * _partials(f, 0.25, ((1, 1.0), (2.0, 0.12)), 0.002, 0.035)) / 0.3
+            pad = np.concatenate([dry, np.zeros(int(2.0 * SR), np.float32)])
+            self._notes[key] = (pad, ex._reverb(np.stack([pad, pad])))
+        return self._notes[key]
+
+    def _cell_note(self, kind: str, f: float):
+        return self._tok(f)
+
+    def _voices(self, cells, kind, notes, max_k, lo, hi, delay, h, w) -> None:
+        if kind == "born":  # births tok; deaths are silent (they still liven the tune: generation's activity)
+            super()._voices(cells, kind, notes, max_k, lo * self.TOK_GAIN, hi * self.TOK_GAIN, delay, h, w)
+
+    def _landing(self, at_s: float, pan: float, gain: float) -> None:
+        """A comment lands: its stones' toks, then v2's temple bell. Nothing else."""
+        for j, f in enumerate((ex.NOTES[7], ex.NOTES[5], ex.NOTES[8])):
+            self._mix(self._tok(f), 0.045 * gain, at_s + j * 0.045, pan + (j - 1) * 0.15)
+        bell = self._struck(("bell",), ZEN_BELL, 7.0, BELL_PARTIALS, 0.008, 3.2)
+        self._mix(bell, 0.042 * gain, at_s + 0.14, pan * 0.5)
+
+    def _saved(self) -> None:
+        """A comment saved it: a warm chord of singing bowls, struck softly one after another."""
+        for j, f in enumerate(SAVED):
+            self._mix(self._struck(("savebowl", f), f, 7.0, BOWL_PARTIALS, 0.25, 2.6), 0.024, 0.05 + j * 0.12)
+
+    def _died(self) -> None:
+        """It died: one low bowl, fading out over six seconds (no reverb wash: it goes still)."""
+        tt = np.arange(int(6 * SR)) / SR
+        x = sum(a * np.sin(2 * np.pi * 220.0 * k * tt) for k, a in ((1, 1.0), (1.003, 0.6), (2.0, 0.18)))
+        tone = 0.045 * np.minimum(1, tt / 0.08) * np.clip((6 - tt) / 4, 0, 1) * x / 1.6  # (as loud as the flatline)
+        self._mix((tone.astype(np.float32), None), 1 / 0.75, 0.05, reverb=False)
+
+    def _chimes(self, t0: int, n: int) -> None:
+        """Now and then, while it lives, a soft cluster of wind chimes (1-3 notes), well apart and never on top of a
+        landing."""
+        if self.chime_next >= t0 + n:
+            return
+        at = max(self.chime_next, t0)
+        self.chime_next = at + int(self.chime_rng.uniform(*ZEN_CHIME_EVERY) * SR)
+        if self.phase == DIED or self.phase is None or at - self.last_chime < 4 * SR:
+            return
+        k = int(self.chime_rng.integers(1, 4))
+        for j, idx in enumerate(self.chime_rng.choice(len(ZEN_CHIMES), k, replace=False)):
+            f = ZEN_CHIMES[int(idx)]
+            note = self._struck(("windchime", f), f, 3.0, CHIME_PARTIALS, 0.003, 0.85)
+            amp = self.CHIME_LEVEL * self.chime_rng.uniform(0.7, 1.0)
+            when = (at - t0) / SR + j * self.chime_rng.uniform(0.09, 0.2)
+            self._mix(note, amp, when, self.chime_rng.uniform(-0.7, 0.7))
+
+    def chunk(self, n: int) -> bytes:
+        self._chimes(self.t, n)
+        return super().chunk(n)
+
+    def warm(self) -> None:
+        for o in (-1, 0, 1):
+            for st in MAJOR:
+                self._celesta(440.0 * 2 ** ((st + 12 * o) / 12))
+        if self.SWELLS:
+            for root, notes in PROGRESSION:
+                for f in (root, *notes[:3]):
+                    self._piano(f * 2)
+        for f in ex.NOTES:
+            self._tok(f)
+        self._struck(("bell",), ZEN_BELL, 7.0, BELL_PARTIALS, 0.008, 3.2)
+        for f in ZEN_CHIMES:
+            self._struck(("windchime", f), f, 3.0, CHIME_PARTIALS, 0.003, 0.85)
+        for f in SAVED:
+            self._struck(("savebowl", f), f, 7.0, BOWL_PARTIALS, 0.25, 2.6)
+
+
+def make(look: str) -> Soundtrack:
+    """The stream's sound for its look: the zen garden's palette for "zen", the cozy sweater's for the others."""
+    return ZenSoundtrack() if look == "zen" else Soundtrack()

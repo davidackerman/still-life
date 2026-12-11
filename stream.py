@@ -2495,7 +2495,7 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
     petals = screen.petals()  # (made now, before the first frame is due)
     audio_r = audio = None
     if sound:
-        screen.sound = stream_audio.Soundtrack()
+        screen.sound = stream_audio.make(LOOK)  # the zen garden's sounds with its look, else the cozy sweater's
         screen.sound.warm()
         audio_r, audio_w = os.pipe()
         try:  # Linux: room for a few seconds of sound while ffmpeg starts
