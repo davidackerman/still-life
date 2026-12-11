@@ -214,7 +214,8 @@ def first_status(world, now: float) -> str:
         return render.pinned_text(status, recent, world.pinned_suggest, link, main=False,
                                   stamp=render.clock(now, date=False),
                                   counts=engine.comment_counts(world, u.generation), paste=paste,
-                                  act_first="pinned_order" in flags)
+                                  act_first="pinned_order" in flags,
+                                  goal=render.goal_line(now, u) if "goal_2027" in flags else None)
     except Exception:  # noqa: BLE001 - the placeholder, as before (still a status comment: it has a marker)
         return PLACEHOLDER
 

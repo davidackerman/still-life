@@ -28,6 +28,8 @@ Environment:
                    the move log (the explanation after them)
   LOOP_ALARM       on: when it gets stuck in a loop, rewrite the status comments on the main video
                    and the newest 5 Shorts at once, tell the live chat, and retitle the stream
+  GOAL_2027        on: "Can it live to see 2027? N days to go" in the status comments and on the
+                   live page, while it's alive and before 2027
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)

@@ -51,6 +51,7 @@
     <span id="sync"></span>
   </div>
   <p id="forecast" class="forecast"></p>
+  <p id="goal" class="goal" hidden></p>
   <p id="cta" hidden><a id="video" class="button" href="#">Comment on the video to change it</a></p>
   <p id="checked" class="checked"></p>
 </section>
@@ -159,6 +160,7 @@ async function load() {
       seen: (d.comments_seen || {}).total || 0,  // every comment the bot has read, skipped ones too
       people: Object.keys(d.scores || {}).length,  // everyone who has made a move (a count: the ids are hashed)
       peopleDays: d.people_days || {},  // that count at the end of each game day: {"3": 111, ...}
+      goal: !!(d.display || {}).goal_2027,  // the bot's GOAL_2027 is on: "Can it live to see 2027?"
     };
     if (fresh) { ahead = { gen: S.gen, grid: S.grid }; forecastFor = null; }
     if (rl.ok) {
@@ -1415,6 +1417,18 @@ function render() {
     $("tick").textContent = next >= 0 && next <= S.genSec ? `next generation in ${next} s` : "";
   }
   forecast();
+  goal();
+}
+
+// "Can it live to see 2027? N days to go" (as the status comments: render.goal_line), while it's alive and
+// before 2027 in New York, when the bot has it on.
+function goal() {
+  const el = $("goal");
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });  // "2026-12-11"
+  const days = Math.round((Date.UTC(2027, 0, 1) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+  const show = S.goal && S.phase !== "DIED" && days > 0;
+  el.hidden = !show;
+  if (show) el.textContent = `🎆 Can it live to see 2027? ${days} day${days === 1 ? "" : "s"} to go.`;
 }
 
 function forecast() {

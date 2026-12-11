@@ -40,6 +40,7 @@ jobs:
       SAVE_MOVE: ${{ vars.SAVE_MOVE || 'off' }}  # on: suggest a move tested to give it the most time (savemove.py)
       PINNED_ORDER: ${{ vars.PINNED_ORDER || 'off' }}  # on: status comments say what to type before the move log
       LOOP_ALARM: ${{ vars.LOOP_ALARM || 'off' }}  # on: stuck in a loop? say so at once, everywhere (engine.alarm_now)
+      GOAL_2027: ${{ vars.GOAL_2027 || 'off' }}  # on: "Can it live to see 2027? N days to go" (render.goal_line)
     steps:
       - uses: actions/checkout@v7
         with:

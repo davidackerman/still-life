@@ -88,6 +88,7 @@ class World:
     # The loop alarm, once per loop: {"deadline": its deadline_gen, "at", "pinned": status comments still to
     # rewrite, "chat": posted, "title": the main title set, "stream": None | "set" | "none" | "restored"}
     alarm: dict | None = None
+    goal_2027: bool = False  # GOAL_2027 is on: the live page shows the goal line too (docs/index.html)
     contest_by: dict | None = None  # the comment that broke the current loop: {"gen", "command"}
     saves: int = 0  # times comments saved it from a countdown (shown in the title)
     effects_backfilled: bool = False  # past comments' effects on its lifespan have been logged
@@ -147,6 +148,7 @@ class World:
                         "pinned_core": self.pinned_core, "pinned_suggest": self.pinned_suggest,
                         **({"save_move": self.save_move} if self.save_move else {}),
                         **({"alarm": self.alarm} if self.alarm else {}),
+                        **({"goal_2027": True} if self.goal_2027 else {}),
                         "contest_by": self.contest_by, "last_thumb_headline": self.last_thumb_headline,
                         "saves": self.saves, "effects_backfilled": self.effects_backfilled,
                         "migrations": self.migrations},
@@ -200,7 +202,7 @@ class World:
             replies=dict(d.get("replies") or {}),
             retire_pending=list(d.get("retire_pending", [])),
             pinned_core=disp.get("pinned_core"), pinned_suggest=disp.get("pinned_suggest"),
-            save_move=disp.get("save_move"), alarm=disp.get("alarm"),
+            save_move=disp.get("save_move"), alarm=disp.get("alarm"), goal_2027=bool(disp.get("goal_2027")),
             contest_by=disp.get("contest_by"), last_thumb_headline=disp.get("last_thumb_headline"),
             saves=disp.get("saves", 0), effects_backfilled=disp.get("effects_backfilled", False),
             migrations=list(disp.get("migrations", [])),
@@ -431,14 +433,15 @@ def flags_from_env(env) -> frozenset:
     """The features that are off unless the owner turns them on (repository variables, passed in by
     tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py), PINNED_ORDER
     (what to type before the move log in the status comments: render.pinned_text's act_first), LOOP_ALARM
-    (alarm_now)."""
+    (alarm_now), GOAL_2027 (render.goal_line)."""
     get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
     flags = set()
     if get("REPLIES") in ("comments", "on", "true", "both"):
         flags.add("reply_comments")
     if get("REPLIES") in ("chat", "on", "true", "both"):
         flags.add("reply_chat")
-    for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order"), ("LOOP_ALARM", "loop_alarm")):
+    for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order"), ("LOOP_ALARM", "loop_alarm"),
+                       ("GOAL_2027", "goal_2027")):
         if get(name) in ("1", "on", "true", "yes"):
             flags.add(flag)
     return frozenset(flags)
@@ -733,6 +736,8 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
             events.append({"type": "display", "what": "thumbnail", "gen": u.generation, "phase": u.phase})
 
     status_line = render.pinned_status(u, world.gen_seconds, f and f["stuck_gen"], f and FORECAST_GENS)
+    world.goal_2027 = "goal_2027" in flags
+    goal = render.goal_line(now, u) if world.goal_2027 else None  # (its count changes daily: in the basis)
     core = render.pinned_text(status_line, world.recent, None, pinned_link)
     if core != world.pinned_core:  # something real changed: re-pick the suggested move too
         world.pinned_core = core
@@ -751,7 +756,8 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     up, down, covers = board_scores(world, u.generation)
     tally = comment_counts(world, u.generation)
     basis = admission.keyed(world.key, "pinned-basis", json.dumps(
-        [status_line, world.recent, world.recent_by, up, down, covers, tally, world.pinned_suggest, pinned_link]))
+        [status_line, world.recent, world.recent_by, up, down, covers, tally, world.pinned_suggest, pinned_link]
+        + ([goal] if goal else [])))
 
     if alarm:  # (written since with what it says now: nothing to rush)
         alarm["pinned"] = [v for v in alarm["pinned"] if v in world.pinned and world.pinned[v].get("basis") != basis]
@@ -808,7 +814,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         # kept: the leaderboard names people, and names never go in the repo.
         text = admission.keyed(world.key, "pinned", render.pinned_text(
             status_line, recent, world.pinned_suggest, pinned_link, main=main, board=board, counts=tally,
-            paste=paste, act_first="pinned_order" in flags))
+            paste=paste, act_first="pinned_order" in flags, goal=goal))
         if text == slot.get("text") and not stale(v, slot):
             slot["basis"] = basis  # the same words after all (only a name could differ): nothing to write
             if v in rush:
@@ -817,7 +823,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         op = "update_pinned" if main else f"update_pinned_{v}"
         stamped = render.pinned_text(status_line, recent, world.pinned_suggest, pinned_link, main=main,
                                      stamp=render.clock(now, date=False), board=board, counts=tally, paste=paste,
-                                     act_first="pinned_order" in flags)
+                                     act_first="pinned_order" in flags, goal=goal)
         kw = {"headroom": -ALARM_DIP} if v in rush else {}
         if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped, **kw), events):
             slot["text"], slot["at"], slot["basis"] = text, now, basis

@@ -642,16 +642,34 @@ def with_time(line: str, launch_time: float, gen_seconds: int = GEN_SECONDS) -> 
     return f"{line[:m.start()]}{when} · {line[m.start():]}"
 
 
+GOAL_DATE = (2027, 1, 1)  # GOAL_2027: "Can it live to see 2027?" (Jan 1, 2027 is about Day 55)
+
+
+def goal_line(now: float, u: Universe) -> str | None:
+    """'🎆 Can it live to see 2027? 21 days to go.' (days by New York's calendar), or None once it is 2027
+    there or the universe has died."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    days = (dt.date(*GOAL_DATE) - dt.datetime.fromtimestamp(now, ZoneInfo(THUMB_TZ)).date()).days
+    if days <= 0 or u.phase == DIED:
+        return None
+    return f"🎆 Can it live to see 2027? {days} day{'s' * (days != 1)} to go."
+
+
 def pinned_text(status: str, recent: list[str], suggest: str | None = None, link: bool = True,
                 main: bool = True, stamp: str | None = None, board: list[str] | None = None,
-                counts: tuple[int, int] | None = None, paste: str | None = None, act_first: bool = False) -> str:
+                counts: tuple[int, int] | None = None, paste: str | None = None, act_first: bool = False,
+                goal: str | None = None) -> str:
     """The self-updating status comment. `main` is the video whose title and
     thumbnail show the universe; other videos (a Short) only feed it comments.
     `stamp` (when it was written) shows readers that it updates itself. `paste`:
     a tested move's line (savemove.line), in place of the quiet-corner suggestion.
     `act_first` (PINNED_ORDER): the deadline, then what to type or paste, then the
-    move log, and the explanation after them (the same lines, reordered)."""
+    move log, and the explanation after them (the same lines, reordered). `goal`: a line
+    right under the status (goal_line)."""
     first = f"{status} · updated {stamp}" if stamp else status
+    if goal:
+        first += "\n" + goal
     act = (f"👉 {paste} · or just say anything" if paste else
            f"Try one: {suggest} (a quiet corner right now) · or just say anything" if suggest else None)
     intro = INTRO_MAIN if main else INTRO_EXTRA
