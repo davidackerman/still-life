@@ -30,6 +30,10 @@ Environment:
                    and the newest 5 Shorts at once, tell the live chat, and retitle the stream
   GOAL_2027        on: "Can it live to see 2027? N days to go" in the status comments and on the
                    live page, while it's alive and before 2027
+  SKIP_WASTED_LOOKUPS  on: no names lookup (~9-14 units) for status comments that can't be
+                   written this run (backing off, or the day's writes used up)
+  QUIET_CHAT_POLL  on: after 15 minutes with no chat message, read the chat every ~4-6 minutes
+                   instead of every run (youtube.CHAT_QUIET_POLL_S)
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)
@@ -265,7 +269,8 @@ def main(argv=None) -> int:
         extras, skip = choose_extras(world, extra_ids, now, mark=due)
         return youtube.YouTube(service, main, quota["q"], env_flag("DESCRIPTION_GRID", "false"),
                                extra_video_ids=extras, reply_counts=world.reply_counts, key=key,
-                               skip_video_ids=skip, chat=world.chat, comments_due=due)
+                               skip_video_ids=skip, chat=world.chat, comments_due=due,
+                               quiet_chat=env_flag("QUIET_CHAT_POLL", "off"))
 
     events = run(args.state_dir, now, make_yt, key, force_thumbnail=env_flag("FORCE_THUMBNAIL", "false"),
                  dry_run=dry_run, force_pinned=env_flag("FORCE_PINNED", "false"))

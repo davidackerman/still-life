@@ -242,6 +242,13 @@ CHAT_LOOKUP_S = 30 * 60  # with no live chat found, look for one again after thi
 CHAT_PAGE = 2000  # liveChatMessages.list maxResults (200..2000)
 CHAT_GONE = ("liveChatEnded", "liveChatNotFound", "liveChatDisabled")
 CHAT_MESSAGE_MAX = 200  # liveChatMessages.insert: a message's text is at most 200 characters
+# QUIET_CHAT_POLL: the chat is read every run (5 units: ~2,000 a day at ~400 runs). Once nobody has typed
+# for CHAT_QUIET_AFTER_S it is read only if CHAT_QUIET_POLL_S have passed (with runs every ~3 minutes
+# when quiet, every other run: ~6 minutes); after a message, every run again. A move lands at the
+# generation it was typed in whenever it is read, so only the wait to see it on the stream grows.
+# Never sooner than the API's pollingIntervalMillis either.
+CHAT_QUIET_AFTER_S = 15 * 60
+CHAT_QUIET_POLL_S = 4 * 60
 
 
 def chat_comment(m: dict):
@@ -277,7 +284,7 @@ class YouTube:
 
     def __init__(self, service, video_id: str, quota: Quota, description_grid: bool = False,
                  extra_video_ids=(), reply_counts: dict | None = None, key: bytes = b"", skip_video_ids=(),
-                 chat: dict | None = None, comments_due: bool = True):
+                 chat: dict | None = None, comments_due: bool = True, quiet_chat: bool = False):
         self.service, self.video_id, self.quota = service, video_id, quota
         self.comments_due = comments_due  # False: this run reads only the chat (engine.tick)
         self.description_grid = description_grid
@@ -289,6 +296,7 @@ class YouTube:
         self.reply_counts = {} if reply_counts is None else reply_counts
         self.key = key
         self.chat = {} if chat is None else chat
+        self.quiet_chat = quiet_chat  # QUIET_CHAT_POLL: read a quiet chat less often (fetch_chat)
 
     def _live_chat(self, now: float) -> str | None:
         """The live chat of the channel's broadcast that is live now (remembered)."""
@@ -315,6 +323,12 @@ class YouTube:
         now = time.time() if now is None else now
         chat = self._live_chat(now)
         out = []
+        if chat and self.quiet_chat:
+            wait = self.chat.get("wait_ms", 0) / 1000
+            if now - self.chat.get("heard", 0) >= CHAT_QUIET_AFTER_S:
+                wait = max(wait, CHAT_QUIET_POLL_S)
+            if now - self.chat.get("polled", 0) < wait:
+                return out  # quiet: next time (the page token keeps our place, so nothing is missed)
         for _ in range(MAX_PAGES if chat else 0):
             self.quota.spend(COST["liveChatMessages.list"], critical=True)
             try:
@@ -331,7 +345,12 @@ class YouTube:
                     continue
                 raise
             items = resp.get("items", [])
-            out += [c for c in map(chat_comment, items) if c]
+            new = [c for c in map(chat_comment, items) if c]
+            out += new
+            if self.quiet_chat:
+                self.chat.update(polled=now, wait_ms=int(resp.get("pollingIntervalMillis") or 0))
+                if new:
+                    self.chat["heard"] = now
             if resp.get("nextPageToken"):
                 self.chat["token"] = resp["nextPageToken"]
             if len(items) < CHAT_PAGE or not resp.get("nextPageToken"):

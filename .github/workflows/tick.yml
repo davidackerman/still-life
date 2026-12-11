@@ -41,6 +41,8 @@ jobs:
       PINNED_ORDER: ${{ vars.PINNED_ORDER || 'off' }}  # on: status comments say what to type before the move log
       LOOP_ALARM: ${{ vars.LOOP_ALARM || 'off' }}  # on: stuck in a loop? say so at once, everywhere (engine.alarm_now)
       GOAL_2027: ${{ vars.GOAL_2027 || 'off' }}  # on: "Can it live to see 2027? N days to go" (render.goal_line)
+      SKIP_WASTED_LOOKUPS: ${{ vars.SKIP_WASTED_LOOKUPS || 'off' }}  # on: no names lookup for a write that can't happen
+      QUIET_CHAT_POLL: ${{ vars.QUIET_CHAT_POLL || 'off' }}  # on: a quiet chat is read every ~4-6 min, not every run
     steps:
       - uses: actions/checkout@v7
         with:

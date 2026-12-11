@@ -433,7 +433,8 @@ def flags_from_env(env) -> frozenset:
     """The features that are off unless the owner turns them on (repository variables, passed in by
     tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py), PINNED_ORDER
     (what to type before the move log in the status comments: render.pinned_text's act_first), LOOP_ALARM
-    (alarm_now), GOAL_2027 (render.goal_line)."""
+    (alarm_now), GOAL_2027 (render.goal_line), SKIP_WASTED_LOOKUPS (no names lookup for a status comment
+    that can't be written this run). QUIET_CHAT_POLL is the YouTube client's (tick.make_yt)."""
     get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
     flags = set()
     if get("REPLIES") in ("comments", "on", "true", "both"):
@@ -441,7 +442,7 @@ def flags_from_env(env) -> frozenset:
     if get("REPLIES") in ("chat", "on", "true", "both"):
         flags.add("reply_chat")
     for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order"), ("LOOP_ALARM", "loop_alarm"),
-                       ("GOAL_2027", "goal_2027")):
+                       ("GOAL_2027", "goal_2027"), ("SKIP_WASTED_LOOKUPS", "lookup_guard")):
         if get(name) in ("1", "on", "true", "yes"):
             flags.add(flag)
     return frozenset(flags)
@@ -763,6 +764,23 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         alarm["pinned"] = [v for v in alarm["pinned"] if v in world.pinned and world.pinned[v].get("basis") != basis]
         rush &= set(alarm["pinned"])
 
+    # SKIP_WASTED_LOOKUPS: a status comment that can't be written this run (its write backing off after
+    # failures, or the day's writes used up) is not wanted now. Without this, one such comment made every
+    # run read every comment since launch for names (~9 units, critical) and the chat's history (5): on
+    # 2026-12-10/11 slot 18 (failing with invalidCommentMetadata, backing off 24 h) and the writes past
+    # the limit cost ~3,000 units a day for nothing.
+    guard = "lookup_guard" in flags
+    quota = getattr(yt, "quota", None) if guard else None
+
+    def writable(v):
+        if not guard:
+            return True
+        b = world.backoff.get("update_pinned" if v == "0" else f"update_pinned_{v}")
+        if b and now < b["until"]:
+            return False
+        room = (quota.budget + (ALARM_DIP if v in rush else 0) - quota.used) if quota is not None else None
+        return room is None or room >= 50  # (youtube.COST["comments.update"])
+
     def stale(v, slot):  # the main comment's "updated" stamp, when re-stamping is on
         return v == "0" and (slot.get("at") is None or bool(PINNED_RESTAMP_S) and now - slot["at"] >= PINNED_RESTAMP_S)
 
@@ -773,7 +791,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     # every video's view count (1 unit, at most every VIEWS_EVERY_S). Unknown counts count as watched.
     views: dict = {}
     if hasattr(yt, "update_comment") and hasattr(yt, "view_counts") and any(
-            due(v, s) and changed(v, s) for v, s in world.pinned.items()):
+            due(v, s) and changed(v, s) and writable(v) for v, s in world.pinned.items()):
         if now - world.views.get("at", 0) < VIEWS_EVERY_S:
             views = dict(world.views.get("counts") or {})  # read recently: wait for the next read
         else:
@@ -789,7 +807,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         return n is None or slot.get("at") is None or force_pinned or v in rush or n >= slot.get("views", -1) + more
 
     def wanted_now(v, slot):
-        return due(v, slot) and changed(v, slot) and watched(v, slot)
+        return due(v, slot) and changed(v, slot) and watched(v, slot) and writable(v)
     board, recent = None, world.recent
     todo = hasattr(yt, "update_comment") and any(wanted_now(v, s) for v, s in world.pinned.items())
     if todo:
