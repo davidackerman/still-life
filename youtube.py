@@ -424,12 +424,12 @@ class YouTube:
                 out += inline
         return out
 
-    def set_title(self, title: str, grid_text: str = "") -> None:
+    def set_title(self, title: str, grid_text: str = "", headroom: int = 0) -> None:
         """Change the title, the "Last update" time in the description's first
         line and, if enabled, the grid block in the description."""
         import render
         validate_title(title)
-        self.quota.spend(COST["videos.list"] + COST["videos.update"])
+        self.quota.spend(COST["videos.list"] + COST["videos.update"], headroom=headroom)
         items = self.service.videos().list(part="snippet", id=self.video_id).execute().get("items", [])
         if not items:
             raise ConfigError(f"video {self.video_id} not found")
@@ -442,11 +442,11 @@ class YouTube:
             body["description"] = desc
         self.service.videos().update(part="snippet", body={"id": self.video_id, "snippet": body}).execute()
 
-    def set_stream_title(self, title: str, critical: bool = False) -> str | None:
+    def set_stream_title(self, title: str, critical: bool = False, headroom: int = 0) -> str | None:
         """Retitle the channel's broadcast that is live now. Its id, or None if nothing is live. `critical`: may spend
         past the reads' hourly reserve (up to the hard cap), as the once-a-day retitle does."""
         validate_title(title)
-        self.quota.spend(COST["liveBroadcasts.list"] + COST["videos.list"], critical=critical)
+        self.quota.spend(COST["liveBroadcasts.list"] + COST["videos.list"], critical=critical, headroom=headroom)
         live = self.service.liveBroadcasts().list(part="id", broadcastStatus="active", broadcastType="all",
                                                   maxResults=5).execute().get("items", [])
         if not live:
@@ -457,7 +457,7 @@ class YouTube:
             return None
         body = writable_snippet(items[0]["snippet"])
         if body.get("title") != title:
-            self.quota.spend(COST["videos.update"], critical=critical)
+            self.quota.spend(COST["videos.update"], critical=critical, headroom=headroom)
             body["title"] = title
             self.service.videos().update(part="snippet", body={"id": vid, "snippet": body}).execute()
         return vid

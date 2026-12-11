@@ -30,7 +30,7 @@ import commands
 import render
 import replies
 import savemove
-from universe import ALIVE, CONTESTED, DIED, GEN_SECONDS, Universe, move_input, target_generation
+from universe import ALIVE, CONTESTED, DIED, FLATLINING, GEN_SECONDS, Universe, move_input, target_generation
 
 # Writes cost 50 units each and are most of the daily quota, so they are paced by
 # the clock, not by how often the bot runs.
@@ -57,6 +57,9 @@ THUMB_INTERVAL_S = 24 * 3600  # (and on each new headline) YouTube 429s after ~9
 # (the quota goes to reading comments more often), 4 h until 2026-11-18
 BACKOFF_BASE_S = 15 * 60
 BACKOFF_MAX_S = 24 * 3600
+# The loop alarm (LOOP_ALARM): when it gets stuck in a loop, say so at once, everywhere people look
+ALARM_SHORTS = 5  # the newest Shorts whose status comments are rewritten at once (and the main video's)
+ALARM_DIP = 300  # the alarm's few writes (at most ~9: ~460 units a loop) may dip this far into the reads' reserve
 
 
 @dataclass
@@ -82,6 +85,9 @@ class World:
     pinned_core: str | None = None  # the comment without the suggestion; a change re-picks the suggestion
     pinned_suggest: str | None = None
     save_move: dict | None = None  # the last tested move to paste (savemove.py): game data only
+    # The loop alarm, once per loop: {"deadline": its deadline_gen, "at", "pinned": status comments still to
+    # rewrite, "chat": posted, "title": the main title set, "stream": None | "set" | "none" | "restored"}
+    alarm: dict | None = None
     contest_by: dict | None = None  # the comment that broke the current loop: {"gen", "command"}
     saves: int = 0  # times comments saved it from a countdown (shown in the title)
     effects_backfilled: bool = False  # past comments' effects on its lifespan have been logged
@@ -140,6 +146,7 @@ class World:
                         "forecast": self.forecast, "recent": self.recent, "recent_by": self.recent_by, "pinned": self.pinned,
                         "pinned_core": self.pinned_core, "pinned_suggest": self.pinned_suggest,
                         **({"save_move": self.save_move} if self.save_move else {}),
+                        **({"alarm": self.alarm} if self.alarm else {}),
                         "contest_by": self.contest_by, "last_thumb_headline": self.last_thumb_headline,
                         "saves": self.saves, "effects_backfilled": self.effects_backfilled,
                         "migrations": self.migrations},
@@ -193,7 +200,7 @@ class World:
             replies=dict(d.get("replies") or {}),
             retire_pending=list(d.get("retire_pending", [])),
             pinned_core=disp.get("pinned_core"), pinned_suggest=disp.get("pinned_suggest"),
-            save_move=disp.get("save_move"),
+            save_move=disp.get("save_move"), alarm=disp.get("alarm"),
             contest_by=disp.get("contest_by"), last_thumb_headline=disp.get("last_thumb_headline"),
             saves=disp.get("saves", 0), effects_backfilled=disp.get("effects_backfilled", False),
             migrations=list(disp.get("migrations", [])),
@@ -423,17 +430,42 @@ def lookup_names(world: World, yt, comments: list, now: float, events: list[dict
 def flags_from_env(env) -> frozenset:
     """The features that are off unless the owner turns them on (repository variables, passed in by
     tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py), PINNED_ORDER
-    (what to type before the move log in the status comments: render.pinned_text's act_first)."""
+    (what to type before the move log in the status comments: render.pinned_text's act_first), LOOP_ALARM
+    (alarm_now)."""
     get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
     flags = set()
     if get("REPLIES") in ("comments", "on", "true", "both"):
         flags.add("reply_comments")
     if get("REPLIES") in ("chat", "on", "true", "both"):
         flags.add("reply_chat")
-    for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order")):
+    for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order"), ("LOOP_ALARM", "loop_alarm")):
         if get(name) in ("1", "on", "true", "yes"):
             flags.add(flag)
     return frozenset(flags)
+
+
+def alarm_texts(world: World) -> tuple[str, str]:
+    """(the live chat's message, the live stream's title) while it is stuck in a loop."""
+    u = world.universe
+    when = render.when_at(world.launch_time, u.deadline_gen, world.gen_seconds, u.generation)
+    return (f"STUCK in a loop: it dies {when} unless someone types a move. Type anything to break it.",
+            f"STUCK IN A LOOP · dies {when} unless someone types · Game of Life 24/7")
+
+
+def alarm_now(world: World, now: float, events: list[dict]) -> dict | None:
+    """The loop alarm's record while it is stuck in a loop, None otherwise. It fires once per loop (a loop
+    is its deadline: falling back into the same loop is not a new one): the status comments on the main
+    video and the newest ALARM_SHORTS Shorts are rewritten at once, the live chat is told, and the main
+    title (already the countdown) and the stream's title say so, all within ALARM_DIP of the reads' reserve."""
+    u, a = world.universe, world.alarm
+    if u.phase != FLATLINING:
+        return None
+    if not a or a.get("deadline") != u.deadline_gen:
+        extras = sorted((k for k in world.pinned if k != "0"), key=int)
+        world.alarm = a = {"deadline": u.deadline_gen, "at": now, "pinned": (["0"] if "0" in world.pinned else [])
+                           + extras[-ALARM_SHORTS:], "chat": False, "title": False, "stream": None}
+        events.append({"type": "display", "what": "loop_alarm", "gen": u.generation, "deadline_gen": u.deadline_gen})
+    return a
 
 
 def is_status(c, known: set) -> bool:
@@ -466,6 +498,32 @@ def _display(world: World, op: str, now: float, call, events: list[dict]) -> boo
         return False
     world.backoff.pop(op, None)
     return True
+
+
+def loop_alarm_writes(world: World, alarm: dict | None, now: float, yt, events: list[dict]) -> None:
+    """The loop alarm's message in the live chat (once per loop) and the live stream's title (while it is
+    stuck; the usual title again once the loop is broken). Nothing is live: nothing to do."""
+    u = world.universe
+    if alarm:
+        chat, stream = alarm_texts(world)
+        if not alarm["chat"] and hasattr(yt, "insert_chat_message"):
+            sent = {}
+            if _display(world, "alarm_chat", now, lambda: sent.setdefault(
+                    "id", yt.insert_chat_message(chat, headroom=-ALARM_DIP)), events) and sent.get("id"):
+                alarm["chat"] = True
+                events.append({"type": "display", "what": "alarm_chat", "gen": u.generation})
+        if alarm.get("stream") in (None, "restored") and hasattr(yt, "set_stream_title"):
+            got = {}
+            if _display(world, "alarm_stream_title", now, lambda: got.setdefault(
+                    "id", yt.set_stream_title(stream, headroom=-ALARM_DIP)), events):
+                alarm["stream"] = "set" if got.get("id") else "none"
+                events.append({"type": "display", "what": "stream_title", "title": stream, "live": bool(got.get("id"))})
+    elif (world.alarm or {}).get("stream") == "set" and u.phase != DIED and hasattr(yt, "set_stream_title"):
+        import daily  # the loop is broken: the stream's usual title again (non-critical: it can wait)
+        usual = daily.stream_title(world, daily.day_number(world))
+        if _display(world, "alarm_stream_title", now, lambda: yt.set_stream_title(usual), events):
+            world.alarm["stream"] = "restored"
+            events.append({"type": "display", "what": "stream_title", "title": usual})
 
 
 def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thumbnail: bool = False,
@@ -642,13 +700,20 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
 
     # 3. display (best effort)
     f = refresh_forecast(world)
+    alarm = alarm_now(world, now, events) if "loop_alarm" in flags else None
     title = render.title(u, world.gen_seconds, f and f["stuck_gen"], f and FORECAST_GENS, world.saves)
     title_gap = TITLE_MIN_INTERVAL_S if u.phase == ALIVE else TITLE_CRISIS_INTERVAL_S
     title_due = world.last_title_at is None or now - world.last_title_at >= title_gap
-    if title != world.last_title and title_due:
-        if _display(world, "set_title", now, lambda: yt.set_title(title, render.braille(u.grid)), events):
+    rush_title = bool(alarm) and not alarm["title"]  # the alarm's: at once, even within 15 minutes of the last
+    if title != world.last_title and (title_due or rush_title):
+        kw = {"headroom": -ALARM_DIP} if rush_title else {}
+        if _display(world, "set_title", now, lambda: yt.set_title(title, render.braille(u.grid), **kw), events):
             world.last_title, world.last_title_at = title, now
             events.append({"type": "display", "what": "title", "title": title})
+    if rush_title and world.last_title == title:
+        alarm["title"] = True
+    if "loop_alarm" in flags:
+        loop_alarm_writes(world, alarm, now, yt, events)
 
     # Refresh every 4 h and immediately on a phase change; a dead universe never
     # changes again, so after the DIED thumbnail there is nothing to refresh.
@@ -674,11 +739,12 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         world.pinned_suggest = render.suggestion(u) if u.phase != DIED else None
     extras = sorted((k for k in world.pinned if k != "0"), key=int)
     newest, second = extras[-1:], extras[-2:-1]
+    rush = set(alarm["pinned"]) if alarm else set()  # the loop alarm's: now, whatever their pace or views
 
     def due(v, slot):
         gap = (PINNED_MIN_INTERVAL_S if v == "0" or v in newest else PINNED_EXTRA_MIN_INTERVAL_S if v in second
                else PINNED_OLD_EXTRA_MIN_INTERVAL_S)
-        return force_pinned or slot.get("at") is None or now - slot["at"] >= gap
+        return force_pinned or v in rush or slot.get("at") is None or now - slot["at"] >= gap
     # What the status comments would say, before any names: where that hasn't
     # changed since a comment was written, there is nothing to rewrite there, and
     # no names to look up (that read of every comment and the chat costs ~10 units).
@@ -686,6 +752,10 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     tally = comment_counts(world, u.generation)
     basis = admission.keyed(world.key, "pinned-basis", json.dumps(
         [status_line, world.recent, world.recent_by, up, down, covers, tally, world.pinned_suggest, pinned_link]))
+
+    if alarm:  # (written since with what it says now: nothing to rush)
+        alarm["pinned"] = [v for v in alarm["pinned"] if v in world.pinned and world.pinned[v].get("basis") != basis]
+        rush &= set(alarm["pinned"])
 
     def stale(v, slot):  # the main comment's "updated" stamp, when re-stamping is on
         return v == "0" and (slot.get("at") is None or bool(PINNED_RESTAMP_S) and now - slot["at"] >= PINNED_RESTAMP_S)
@@ -710,7 +780,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     def watched(v, slot):
         n = views.get(v)
         more = 1 if v == "0" else PINNED_SHORT_NEW_VIEWS
-        return n is None or slot.get("at") is None or force_pinned or n >= slot.get("views", -1) + more
+        return n is None or slot.get("at") is None or force_pinned or v in rush or n >= slot.get("views", -1) + more
 
     def wanted_now(v, slot):
         return due(v, slot) and changed(v, slot) and watched(v, slot)
@@ -741,13 +811,18 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
             paste=paste, act_first="pinned_order" in flags))
         if text == slot.get("text") and not stale(v, slot):
             slot["basis"] = basis  # the same words after all (only a name could differ): nothing to write
+            if v in rush:
+                alarm["pinned"].remove(v)
             continue
         op = "update_pinned" if main else f"update_pinned_{v}"
         stamped = render.pinned_text(status_line, recent, world.pinned_suggest, pinned_link, main=main,
                                      stamp=render.clock(now, date=False), board=board, counts=tally, paste=paste,
                                      act_first="pinned_order" in flags)
-        if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped), events):
+        kw = {"headroom": -ALARM_DIP} if v in rush else {}
+        if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped, **kw), events):
             slot["text"], slot["at"], slot["basis"] = text, now, basis
+            if v in rush:
+                alarm["pinned"].remove(v)
             if v in views:  # the views it had when written: the next rewrite waits for more
                 slot["views"] = views[v]
             events.append({"type": "display", "what": "pinned_comment", "video": int(v)})

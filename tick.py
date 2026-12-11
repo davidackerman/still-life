@@ -26,6 +26,8 @@ Environment:
                    (savemove.py), instead of a quiet corner
   PINNED_ORDER     on: the status comments put the deadline, then what to type or paste, then
                    the move log (the explanation after them)
+  LOOP_ALARM       on: when it gets stuck in a loop, rewrite the status comments on the main video
+                   and the newest 5 Shorts at once, tell the live chat, and retitle the stream
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)

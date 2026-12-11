@@ -299,8 +299,12 @@ def _go_live(world, store, yt, now: float, vid: str, record: dict, name: str, wh
         tip = f"Posting its status comment failed ({e!r}); the bot will pick up one you post by hand."
     retitle = ""
     if not evening and hasattr(yt, "set_stream_title"):  # the 24/7 stream's title counts the days too
+        import engine
+        title = stream_title(world, day)
+        if (world.alarm or {}).get("stream") == "set" and world.universe.phase == "FLATLINING":
+            title = engine.alarm_texts(world)[1]  # the loop alarm's, while it is stuck (engine.loop_alarm_writes)
         try:  # critical: once a day, 51 units, past the reads' reserve (at 8 PM the budget left only ~7,600: it failed
-            yt.set_stream_title(stream_title(world, day), critical=True)  # every night, and each failure opened an issue)
+            yt.set_stream_title(title, critical=True)  # every night, and each failure opened an issue)
         except Exception as e:  # noqa: BLE001 - only a title: noted in the log, never an alert on its own
             retitle = f" Retitling the live stream failed ({e!r})."
     event = {"type": "daily_short", "day": day, "slot": at, "kind": what, "video": vid, "posted": True, **extra}
