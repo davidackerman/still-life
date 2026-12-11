@@ -643,10 +643,11 @@ def with_time(line: str, launch_time: float, gen_seconds: int = GEN_SECONDS) -> 
 
 def pinned_text(status: str, recent: list[str], suggest: str | None = None, link: bool = True,
                 main: bool = True, stamp: str | None = None, board: list[str] | None = None,
-                counts: tuple[int, int] | None = None) -> str:
+                counts: tuple[int, int] | None = None, paste: str | None = None) -> str:
     """The self-updating status comment. `main` is the video whose title and
     thumbnail show the universe; other videos (a Short) only feed it comments.
-    `stamp` (when it was written) shows readers that it updates itself."""
+    `stamp` (when it was written) shows readers that it updates itself. `paste`:
+    a tested move's line (savemove.line), in place of the quiet-corner suggestion."""
     first = f"{status} · updated {stamp}" if stamp else status
     lines = [first, INTRO_MAIN if main else INTRO_EXTRA, ""]
     if board:  # who gave it the most life, and who took the most (every video and the live chat)
@@ -656,7 +657,9 @@ def pinned_text(status: str, recent: list[str], suggest: str | None = None, link
     lines.append(f"Latest moves{so_far} (time it had left: before → after):")
     lines += [f"• {r}" for r in recent] or ["• none yet. Be the first!"]
     lines.append("")
-    if suggest:
+    if paste:
+        lines.append(f"👉 {paste} · or just say anything")
+    elif suggest:
         lines.append(f"Try one: {suggest} (a quiet corner right now) · or just say anything")
     lines.append(f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}")
     lines.append(f"Rewind every move: {LIVE_ADDRESS}" if link else "Rewind every move: the address is at the end of the video.")

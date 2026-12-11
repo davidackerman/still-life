@@ -37,6 +37,7 @@ jobs:
       DAILY_SHORT: ${{ vars.DAILY_SHORT || 'off' }}  # off | dry | live: the daily Shorts, noon and 8 PM ET (daily.py)
       # Off until the owner sets them (engine.flags_from_env):
       REPLIES: ${{ vars.REPLIES || 'off' }}  # off | comments | chat | on: tell players what their moves did (replies.py)
+      SAVE_MOVE: ${{ vars.SAVE_MOVE || 'off' }}  # on: suggest a move tested to give it the most time (savemove.py)
     steps:
       - uses: actions/checkout@v7
         with:

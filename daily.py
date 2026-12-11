@@ -204,9 +204,16 @@ def first_status(world, now: float) -> str:
         status = render.pinned_status(u, G, f and f["stuck_gen"], f and engine.FORECAST_GENS)
         recent = [render.with_time(line, world.launch_time, G) for line in world.recent or []]
         link = os.environ.get("PINNED_LINK", "true").strip().lower() in ("1", "true", "yes", "on")  # as tick's
+        flags = engine.flags_from_env(os.environ)
+        paste = None
+        if "save_move" in flags and u.phase != DIED:  # (savemove.py, as engine.tick)
+            import savemove
+            if not savemove.fresh(world.save_move, u, now):
+                world.save_move = savemove.search(u, f, now)
+            paste = savemove.line(world.save_move, u, now, world.launch_time, G)
         return render.pinned_text(status, recent, world.pinned_suggest, link, main=False,
                                   stamp=render.clock(now, date=False),
-                                  counts=engine.comment_counts(world, u.generation))
+                                  counts=engine.comment_counts(world, u.generation), paste=paste)
     except Exception:  # noqa: BLE001 - the placeholder, as before (still a status comment: it has a marker)
         return PLACEHOLDER
 

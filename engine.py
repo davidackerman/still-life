@@ -29,6 +29,7 @@ import admission
 import commands
 import render
 import replies
+import savemove
 from universe import ALIVE, CONTESTED, DIED, GEN_SECONDS, Universe, move_input, target_generation
 
 # Writes cost 50 units each and are most of the daily quota, so they are paced by
@@ -80,6 +81,7 @@ class World:
     pinned: dict = field(default_factory=dict)
     pinned_core: str | None = None  # the comment without the suggestion; a change re-picks the suggestion
     pinned_suggest: str | None = None
+    save_move: dict | None = None  # the last tested move to paste (savemove.py): game data only
     contest_by: dict | None = None  # the comment that broke the current loop: {"gen", "command"}
     saves: int = 0  # times comments saved it from a countdown (shown in the title)
     effects_backfilled: bool = False  # past comments' effects on its lifespan have been logged
@@ -137,6 +139,7 @@ class World:
                         "highlight": sorted(list(c) for c in self.highlight), "backoff": self.backoff,
                         "forecast": self.forecast, "recent": self.recent, "recent_by": self.recent_by, "pinned": self.pinned,
                         "pinned_core": self.pinned_core, "pinned_suggest": self.pinned_suggest,
+                        **({"save_move": self.save_move} if self.save_move else {}),
                         "contest_by": self.contest_by, "last_thumb_headline": self.last_thumb_headline,
                         "saves": self.saves, "effects_backfilled": self.effects_backfilled,
                         "migrations": self.migrations},
@@ -190,6 +193,7 @@ class World:
             replies=dict(d.get("replies") or {}),
             retire_pending=list(d.get("retire_pending", [])),
             pinned_core=disp.get("pinned_core"), pinned_suggest=disp.get("pinned_suggest"),
+            save_move=disp.get("save_move"),
             contest_by=disp.get("contest_by"), last_thumb_headline=disp.get("last_thumb_headline"),
             saves=disp.get("saves", 0), effects_backfilled=disp.get("effects_backfilled", False),
             migrations=list(disp.get("migrations", [])),
@@ -418,13 +422,16 @@ def lookup_names(world: World, yt, comments: list, now: float, events: list[dict
 
 def flags_from_env(env) -> frozenset:
     """The features that are off unless the owner turns them on (repository variables, passed in by
-    tick.yml): REPLIES off | comments | chat | on (replies.py)."""
+    tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py)."""
     get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
     flags = set()
     if get("REPLIES") in ("comments", "on", "true", "both"):
         flags.add("reply_comments")
     if get("REPLIES") in ("chat", "on", "true", "both"):
         flags.add("reply_chat")
+    for name, flag in (("SAVE_MOVE", "save_move"),):
+        if get(name) in ("1", "on", "true", "yes"):
+            flags.add(flag)
     return frozenset(flags)
 
 
@@ -715,6 +722,11 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         names = lookup_names(world, yt, comments, now, events, wanted) if wanted else {}
         board = render.leaderboard(up, down, names, world.gen_seconds, covers) or None
         recent = [render.with_author(line, a, names) for line, a in zip(world.recent, by)]
+    paste = None
+    if todo and "save_move" in flags and u.phase != DIED:  # a move tested to give it the most time
+        if not savemove.fresh(world.save_move, u, now):
+            world.save_move = savemove.search(u, f, now)
+        paste = savemove.line(world.save_move, u, now, world.launch_time, world.gen_seconds)
     recent = [render.with_time(line, world.launch_time, world.gen_seconds) for line in recent]
     for v, slot in sorted(world.pinned.items(), key=lambda kv: int(kv[0])):
         if not (todo and wanted_now(v, slot)):
@@ -724,13 +736,14 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         # alone never triggers a rewrite (unless re-stamping is on). Only HMACs are
         # kept: the leaderboard names people, and names never go in the repo.
         text = admission.keyed(world.key, "pinned", render.pinned_text(
-            status_line, recent, world.pinned_suggest, pinned_link, main=main, board=board, counts=tally))
+            status_line, recent, world.pinned_suggest, pinned_link, main=main, board=board, counts=tally,
+            paste=paste))
         if text == slot.get("text") and not stale(v, slot):
             slot["basis"] = basis  # the same words after all (only a name could differ): nothing to write
             continue
         op = "update_pinned" if main else f"update_pinned_{v}"
         stamped = render.pinned_text(status_line, recent, world.pinned_suggest, pinned_link, main=main,
-                                     stamp=render.clock(now, date=False), board=board, counts=tally)
+                                     stamp=render.clock(now, date=False), board=board, counts=tally, paste=paste)
         if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped), events):
             slot["text"], slot["at"], slot["basis"] = text, now, basis
             if v in views:  # the views it had when written: the next rewrite waits for more

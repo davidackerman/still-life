@@ -22,6 +22,8 @@ Environment:
   Off unless turned on (repository variables, like DAILY_SHORT; engine.flags_from_env):
   REPLIES          off | comments | chat | on: reply under comments whose moves landed, and post a
                    summary of the chat's moves in the live chat (replies.py)
+  SAVE_MOVE        on: the status comments suggest a move tested to give it the most time
+                   (savemove.py), instead of a quiet corner
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)
