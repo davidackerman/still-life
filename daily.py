@@ -213,7 +213,8 @@ def first_status(world, now: float) -> str:
             paste = savemove.line(world.save_move, u, now, world.launch_time, G)
         return render.pinned_text(status, recent, world.pinned_suggest, link, main=False,
                                   stamp=render.clock(now, date=False),
-                                  counts=engine.comment_counts(world, u.generation), paste=paste)
+                                  counts=engine.comment_counts(world, u.generation), paste=paste,
+                                  act_first="pinned_order" in flags)
     except Exception:  # noqa: BLE001 - the placeholder, as before (still a status comment: it has a marker)
         return PLACEHOLDER
 

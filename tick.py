@@ -24,6 +24,8 @@ Environment:
                    summary of the chat's moves in the live chat (replies.py)
   SAVE_MOVE        on: the status comments suggest a move tested to give it the most time
                    (savemove.py), instead of a quiet corner
+  PINNED_ORDER     on: the status comments put the deadline, then what to type or paste, then
+                   the move log (the explanation after them)
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)

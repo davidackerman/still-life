@@ -254,6 +254,7 @@ def thumbnail(u: Universe, path: str, highlight=(), gen_seconds: int = GEN_SECON
 
 
 # ---------------------------------------------------------------- pinned comment
+COMMENT_MAX = 10_000  # characters in a YouTube comment; the status comments stay well under it
 PINNED_MARKERS = ("Latest changes to the universe", "This video is alive", "This Short is alive",
                   "This Short is a replay", "The video is the explainer")  # the owner's status comment
 LIVE_ADDRESS = "davidackerman.github.io/still-life"
@@ -643,24 +644,31 @@ def with_time(line: str, launch_time: float, gen_seconds: int = GEN_SECONDS) -> 
 
 def pinned_text(status: str, recent: list[str], suggest: str | None = None, link: bool = True,
                 main: bool = True, stamp: str | None = None, board: list[str] | None = None,
-                counts: tuple[int, int] | None = None, paste: str | None = None) -> str:
+                counts: tuple[int, int] | None = None, paste: str | None = None, act_first: bool = False) -> str:
     """The self-updating status comment. `main` is the video whose title and
     thumbnail show the universe; other videos (a Short) only feed it comments.
     `stamp` (when it was written) shows readers that it updates itself. `paste`:
-    a tested move's line (savemove.line), in place of the quiet-corner suggestion."""
+    a tested move's line (savemove.line), in place of the quiet-corner suggestion.
+    `act_first` (PINNED_ORDER): the deadline, then what to type or paste, then the
+    move log, and the explanation after them (the same lines, reordered)."""
     first = f"{status} · updated {stamp}" if stamp else status
-    lines = [first, INTRO_MAIN if main else INTRO_EXTRA, ""]
-    if board:  # who gave it the most life, and who took the most (every video and the live chat)
-        lines += board + [""]
+    act = (f"👉 {paste} · or just say anything" if paste else
+           f"Try one: {suggest} (a quiet corner right now) · or just say anything" if suggest else None)
+    intro = INTRO_MAIN if main else INTRO_EXTRA
     so_far = (f" · {counts[0]:,} comment{'s' * (counts[0] != 1)} so far, {counts[1]:,} today"
               if counts and counts[0] else "")  # every one read, including any skipped
-    lines.append(f"Latest moves{so_far} (time it had left: before → after):")
-    lines += [f"• {r}" for r in recent] or ["• none yet. Be the first!"]
-    lines.append("")
-    if paste:
-        lines.append(f"👉 {paste} · or just say anything")
-    elif suggest:
-        lines.append(f"Try one: {suggest} (a quiet corner right now) · or just say anything")
+    log = [f"Latest moves{so_far} (time it had left: before → after):"]
+    log += [f"• {r}" for r in recent] or ["• none yet. Be the first!"]
+    if act_first:
+        lines = [first] + ([act] if act else []) + [""] + log + [""]
+        if board:
+            lines += board + [""]
+        lines.append(intro)
+    else:
+        lines = [first, intro, ""]
+        if board:  # who gave it the most life, and who took the most (every video and the live chat)
+            lines += board + [""]
+        lines += log + [""] + ([act] if act else [])
     lines.append(f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}")
     lines.append(f"Rewind every move: {LIVE_ADDRESS}" if link else "Rewind every move: the address is at the end of the video.")
     return "\n".join(lines)

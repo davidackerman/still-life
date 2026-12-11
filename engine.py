@@ -422,14 +422,15 @@ def lookup_names(world: World, yt, comments: list, now: float, events: list[dict
 
 def flags_from_env(env) -> frozenset:
     """The features that are off unless the owner turns them on (repository variables, passed in by
-    tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py)."""
+    tick.yml): REPLIES off | comments | chat | on (replies.py), SAVE_MOVE (savemove.py), PINNED_ORDER
+    (what to type before the move log in the status comments: render.pinned_text's act_first)."""
     get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
     flags = set()
     if get("REPLIES") in ("comments", "on", "true", "both"):
         flags.add("reply_comments")
     if get("REPLIES") in ("chat", "on", "true", "both"):
         flags.add("reply_chat")
-    for name, flag in (("SAVE_MOVE", "save_move"),):
+    for name, flag in (("SAVE_MOVE", "save_move"), ("PINNED_ORDER", "pinned_order")):
         if get(name) in ("1", "on", "true", "yes"):
             flags.add(flag)
     return frozenset(flags)
@@ -737,13 +738,14 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         # kept: the leaderboard names people, and names never go in the repo.
         text = admission.keyed(world.key, "pinned", render.pinned_text(
             status_line, recent, world.pinned_suggest, pinned_link, main=main, board=board, counts=tally,
-            paste=paste))
+            paste=paste, act_first="pinned_order" in flags))
         if text == slot.get("text") and not stale(v, slot):
             slot["basis"] = basis  # the same words after all (only a name could differ): nothing to write
             continue
         op = "update_pinned" if main else f"update_pinned_{v}"
         stamped = render.pinned_text(status_line, recent, world.pinned_suggest, pinned_link, main=main,
-                                     stamp=render.clock(now, date=False), board=board, counts=tally, paste=paste)
+                                     stamp=render.clock(now, date=False), board=board, counts=tally, paste=paste,
+                                     act_first="pinned_order" in flags)
         if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped), events):
             slot["text"], slot["at"], slot["basis"] = text, now, basis
             if v in views:  # the views it had when written: the next rewrite waits for more

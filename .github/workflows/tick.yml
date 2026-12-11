@@ -38,6 +38,7 @@ jobs:
       # Off until the owner sets them (engine.flags_from_env):
       REPLIES: ${{ vars.REPLIES || 'off' }}  # off | comments | chat | on: tell players what their moves did (replies.py)
       SAVE_MOVE: ${{ vars.SAVE_MOVE || 'off' }}  # on: suggest a move tested to give it the most time (savemove.py)
+      PINNED_ORDER: ${{ vars.PINNED_ORDER || 'off' }}  # on: status comments say what to type before the move log
     steps:
       - uses: actions/checkout@v7
         with:
