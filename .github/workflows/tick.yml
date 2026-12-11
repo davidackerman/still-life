@@ -35,6 +35,8 @@ jobs:
       # changes this by hand.
       DRY_RUN: "true"
       DAILY_SHORT: ${{ vars.DAILY_SHORT || 'off' }}  # off | dry | live: the daily Shorts, noon and 8 PM ET (daily.py)
+      # Off until the owner sets them (engine.flags_from_env):
+      REPLIES: ${{ vars.REPLIES || 'off' }}  # off | comments | chat | on: tell players what their moves did (replies.py)
     steps:
       - uses: actions/checkout@v7
         with:

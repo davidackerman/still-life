@@ -19,6 +19,9 @@ Environment:
                    changed (normally at most every 30 min, hourly on extras)
   PINNED_LINK      "false" to leave the live-page address out of the pinned
                    status comment (if YouTube holds comments with links)
+  Off unless turned on (repository variables, like DAILY_SHORT; engine.flags_from_env):
+  REPLIES          off | comments | chat | on: reply under comments whose moves landed, and post a
+                   summary of the chat's moves in the live chat (replies.py)
   First run only (later runs read these from the log's genesis line):
   LAUNCH_TIME      epoch seconds for generation 0 (default: now)
   SEED             starting pattern (default acorn)
@@ -120,10 +123,12 @@ def create_world(now: float, key: bytes, shape: tuple[int, int] | None = None, e
 
 def run(state_dir: str, now: float, yt_factory, key: bytes, thumb_path: str | None = THUMB_PATH,
         force_thumbnail: bool = False, dry_run: bool = True, render_obituary=None,
-        force_pinned: bool = False, daily_mode: str | None = None, render_short=None) -> list[dict]:
+        force_pinned: bool = False, daily_mode: str | None = None, render_short=None, flags=None) -> list[dict]:
     """Load (or create), tick once, save; then, if the universe was already dead
     when the run began, move the death sequence on (death.py), and make any
-    retired videos private. `yt_factory(world)` builds the YouTube client."""
+    retired videos private. `yt_factory(world)` builds the YouTube client. `flags`: the features
+    turned on (engine.flags_from_env; default: from the environment)."""
+    flags = engine.flags_from_env(os.environ) if flags is None else flags
     store = Store(state_dir)
     if store.exists():
         world = store.load(key)
@@ -169,7 +174,7 @@ def run(state_dir: str, now: float, yt_factory, key: bytes, thumb_path: str | No
         logged = Counter(e["command"] for e in read_log(store.path(LOG)) if e["type"] == "injection")
     log_entries = read_log(store.path(LOG)) if engine.SCORES not in world.migrations else None  # engine.backfill_scores
     events = engine.tick(world, now, yt, thumb_path, force_thumbnail, pinned_link=env_flag("PINNED_LINK", "true"),
-                         force_pinned=force_pinned, logged=logged, log_entries=log_entries)
+                         force_pinned=force_pinned, logged=logged, log_entries=log_entries, flags=flags)
     store.save(world, events)
     if was_dead:
         import death

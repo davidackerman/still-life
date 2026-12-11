@@ -5,7 +5,8 @@ authoritative simulation state; callers decide what to do with failures.
 
 Quota costs (checked 2026-11-07, developers.google.com/youtube/v3/determine_quota_cost):
 commentThreads.list 1 (any parts), comments.list 1, videos.list 1,
-videos.update 50, thumbnails.set 50, comments.update 50, channels.list 1. videos.insert is billed in its own "Video Uploads" bucket
+videos.update 50, thumbnails.set 50, comments.update 50, comments.insert 50, liveChatMessages.insert 50,
+channels.list 1. videos.insert is billed in its own "Video Uploads" bucket
 (1 unit, 100 uploads/day), not the 10,000-unit pool. Every call costs at least
 1 unit even when it fails. The pool resets at midnight Pacific.
 
@@ -129,7 +130,10 @@ DAILY_BUDGET = 8000  # (what the writes' limit was, fixed, until 2026-11-12)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 COST = {"commentThreads.list": 1, "comments.list": 1, "videos.list": 1, "videos.update": 50,
         "thumbnails.set": 50, "comments.update": 50, "commentThreads.insert": 50, "channels.list": 1,
-        "playlistItems.list": 1, "liveBroadcasts.list": 1, "liveChatMessages.list": 5}
+        "playlistItems.list": 1, "liveBroadcasts.list": 1, "liveChatMessages.list": 5,
+        "comments.insert": 50, "liveChatMessages.insert": 50}  # (the replies to moves: replies.py)
+# liveChatMessages.insert: Google's table says 20 (checked 2026-12-11); counted as 50 to be safe (an
+# over-count only stops the writes a little early). Both need youtube.force-ssl, the scope the bot has.
 # videos.insert is not in this pool: it has its own bucket of 100 uploads a day (checked 2026-11-08).
 
 # videos.update "part=status" also deletes any status property left out (docs,
@@ -164,10 +168,13 @@ class Quota:
         midnight = (t + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
         return int(HARD_CAP - READ_RESERVE_PER_HOUR * (midnight - t).total_seconds() / 3600)
 
-    def spend(self, units: int, critical: bool = False) -> None:
-        """Record units about to be spent. Non-critical spends past the write limit raise."""
-        if not critical and self.state["used"] + units > self.budget:
-            raise QuotaExceeded(f"daily budget {self.budget} would be exceeded "
+    def spend(self, units: int, critical: bool = False, headroom: int = 0) -> None:
+        """Record units about to be spent. Non-critical spends past the write limit raise.
+        `headroom`: a non-critical spend must also leave this many units under the write limit (the
+        replies to moves, so titles and status comments keep their share); negative lets one dip that
+        far into the reads' reserve (the loop alarm's few writes)."""
+        if not critical and self.state["used"] + units > self.budget - headroom:
+            raise QuotaExceeded(f"daily budget {self.budget - headroom} would be exceeded "
                                 f"({self.state['used']} used, {units} needed)")
         if self.state["used"] + units > HARD_CAP:  # the chat keeps its page token: nothing is skipped, only late
             raise QuotaExceeded(f"hard cap {HARD_CAP} would be exceeded ({self.state['used']} used, {units} needed)")
@@ -234,6 +241,7 @@ CHAT = -1  # Comment.video for a message in the live stream's chat
 CHAT_LOOKUP_S = 30 * 60  # with no live chat found, look for one again after this (1 unit)
 CHAT_PAGE = 2000  # liveChatMessages.list maxResults (200..2000)
 CHAT_GONE = ("liveChatEnded", "liveChatNotFound", "liveChatDisabled")
+CHAT_MESSAGE_MAX = 200  # liveChatMessages.insert: a message's text is at most 200 characters
 
 
 def chat_comment(m: dict):
@@ -463,11 +471,34 @@ class YouTube:
         by_id = {it["id"]: int(it.get("statistics", {}).get("viewCount", 0)) for it in resp.get("items", [])}
         return {str(i): by_id[v] for i, v in enumerate(self.videos) if v in by_id}
 
-    def update_comment(self, comment_id: str, text: str) -> None:
+    def update_comment(self, comment_id: str, text: str, headroom: int = 0) -> None:
         """Rewrite one of the channel owner's own comments (the pinned status comment)."""
-        self.quota.spend(COST["comments.update"])
+        self.quota.spend(COST["comments.update"], headroom=headroom)
         self.service.comments().update(
             part="snippet", body={"id": comment_id, "snippet": {"textOriginal": text}}).execute()
+
+    def reply_to_comment(self, comment_id: str, text: str, headroom: int = 0) -> str:
+        """Reply under a comment (comments.insert, 50 units). A reply's id is "<thread>.<reply>"; YouTube
+        threads are one level deep, so a reply to a reply goes in its thread. Returns the new reply's id."""
+        parent = comment_id.split(".")[0]
+        self.quota.spend(COST["comments.insert"], headroom=headroom)
+        r = self.service.comments().insert(part="snippet", body={"snippet": {
+            "parentId": parent, "textOriginal": text}}).execute()
+        return r["id"]
+
+    def insert_chat_message(self, text: str, headroom: int = 0) -> str | None:
+        """Post a message in the live stream's chat as the channel (liveChatMessages.insert, 50 units).
+        None, and nothing spent, when no chat is live. Our own messages are never read back as moves:
+        chat_comment skips the chat owner's."""
+        if len(text) > CHAT_MESSAGE_MAX:
+            raise ValueError(f"chat message is {len(text)} chars; max is {CHAT_MESSAGE_MAX}")
+        if not self.chat.get("id"):
+            return None
+        self.quota.spend(COST["liveChatMessages.insert"], headroom=headroom)
+        r = self.service.liveChatMessages().insert(part="snippet", body={"snippet": {
+            "liveChatId": self.chat["id"], "type": "textMessageEvent",
+            "textMessageDetails": {"messageText": text}}}).execute()
+        return r.get("id")
 
     def set_thumbnail(self, path: str | None) -> None:
         from googleapiclient.http import MediaFileUpload

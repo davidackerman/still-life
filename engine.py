@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 import admission
 import commands
 import render
+import replies
 from universe import ALIVE, CONTESTED, DIED, GEN_SECONDS, Universe, move_input, target_generation
 
 # Writes cost 50 units each and are most of the daily quota, so they are paced by
@@ -114,6 +115,8 @@ class World:
     comments_read_at: float = 0.0  # when the videos' comments were last read (the chat is read every run)
     views: dict = field(default_factory=dict)  # {"at": when, "counts": {slot: views}}: the last read of view counts
     daily: dict = field(default_factory=dict)  # the latest daily Short: {"date", "slot", "day", "video"}
+    # Replies to moves (replies.py): today's counts, moves waiting for one, and what was replied to (keyed ids)
+    replies: dict = field(default_factory=dict)
     death: dict | None = None
     retire_pending: list = field(default_factory=list)
 
@@ -152,6 +155,7 @@ class World:
             "comments_read_at": self.comments_read_at,
             "views": self.views,
             "daily": self.daily,
+            **({"replies": self.replies} if self.replies else {}),
         }, history)
 
     @classmethod
@@ -183,6 +187,7 @@ class World:
             video_names=dict(d.get("video_names") or {}),
             comments_read_at=float(d.get("comments_read_at") or 0.0), views=dict(d.get("views") or {}),
             daily=dict(d.get("daily") or {}),
+            replies=dict(d.get("replies") or {}),
             retire_pending=list(d.get("retire_pending", [])),
             pinned_core=disp.get("pinned_core"), pinned_suggest=disp.get("pinned_suggest"),
             contest_by=disp.get("contest_by"), last_thumb_headline=disp.get("last_thumb_headline"),
@@ -302,9 +307,7 @@ def readmit_dropped(world: World, comments: list, logged: Counter, shape) -> int
 def effect_gens(eff: dict) -> int:
     """Generations of life one move gave (+) or took (-), if nobody else commented.
     No loop within the forecast counts as one at the forecast's horizon."""
-    def end(stuck):
-        return stuck if stuck is not None else eff["gen"] + eff.get("horizon", FORECAST_GENS)
-    return end(eff["after"]) - end(eff["before"])
+    return render.effect_gain({**eff, "horizon": eff.get("horizon", FORECAST_GENS)})
 
 
 def game_day(gen: int, gen_seconds: int) -> int:
@@ -413,6 +416,30 @@ def lookup_names(world: World, yt, comments: list, now: float, events: list[dict
     return names
 
 
+def flags_from_env(env) -> frozenset:
+    """The features that are off unless the owner turns them on (repository variables, passed in by
+    tick.yml): REPLIES off | comments | chat | on (replies.py)."""
+    get = lambda name: (env.get(name) or "off").strip().lower()  # noqa: E731
+    flags = set()
+    if get("REPLIES") in ("comments", "on", "true", "both"):
+        flags.add("reply_comments")
+    if get("REPLIES") in ("chat", "on", "true", "both"):
+        flags.add("reply_chat")
+    return frozenset(flags)
+
+
+def is_status(c, known: set) -> bool:
+    """The owner's status comment on a video (by its id once known, or its marker): not a move.
+    Replies never count as status comments."""
+    return c.id in known or (c.by_owner and not c.reply and any(
+        m.lower() in c.text.lower() for m in render.PINNED_MARKERS))
+
+
+def is_bot_reply(c) -> bool:
+    """One of the bot's own replies to a move (replies.py): never a move itself, though it names one."""
+    return c.by_owner and c.reply and c.text.lstrip().startswith(render.REPLY_MARK)
+
+
 def _display(world: World, op: str, now: float, call, events: list[dict]) -> bool:
     """Run one display call with backoff. Returns True on success."""
     b = world.backoff.get(op)
@@ -435,7 +462,7 @@ def _display(world: World, op: str, now: float, call, events: list[dict]) -> boo
 
 def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thumbnail: bool = False,
          pinned_link: bool = True, force_pinned: bool = False, logged: Counter | None = None,
-         log_entries: list[dict] | None = None) -> list[dict]:
+         log_entries: list[dict] | None = None, flags=frozenset()) -> list[dict]:
     """Advance the world to wall-clock `now`. Returns the run's log events.
 
     Order: fetch + admit comments -> apply up to MAX_PER_RUN injections at the
@@ -466,17 +493,17 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     # The owner's status comment on each video is not a move in the game: note
     # its ID, skip it. Replies never count as status comments.
     known = {p["id"] for p in world.pinned.values()}
+    comments = [c for c in comments if not is_bot_reply(c)]  # the bot's replies to moves name the move
 
-    def is_status(c):
-        return c.id in known or (c.by_owner and not c.reply and any(
-            m.lower() in c.text.lower() for m in render.PINNED_MARKERS))
-    status = [c for c in comments if is_status(c)]
+    def ours(c):
+        return is_status(c, known)
+    status = [c for c in comments if ours(c)]
     for v in sorted({c.video for c in status}):
         mine = [c for c in status if c.video == v]
         slot = world.pinned.get(str(v))
         if not slot or slot["id"] not in {c.id for c in mine}:
             world.pinned[str(v)] = {"id": max(mine, key=lambda c: (c.epoch, c.id)).id, "text": None, "at": None}
-    comments = [c for c in comments if not is_status(c)]
+    comments = [c for c in comments if not ours(c)]
     if fetched and logged is not None and READMIT not in world.migrations and u.phase != DIED:
         n = readmit_dropped(world, comments, logged, u.grid.shape)
         world.migrations.append(READMIT)
@@ -488,7 +515,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         except Exception as e:  # noqa: BLE001 - try again next run
             events.append({"type": "youtube_error", "op": "backfill_scores", "error": repr(e)[:500]})
         else:
-            n = backfill_scores(world, [c for c in every if not is_status(c)], log_entries, u.grid.shape)
+            n = backfill_scores(world, [c for c in every if not ours(c)], log_entries, u.grid.shape)
             world.migrations.append(SCORES)
             events.append({"type": "scores_backfilled", "moves": n})
     counts = admission.admit(world.admission, comments, now, world.key, dead=(u.phase == DIED),
@@ -499,6 +526,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
 
     # 2. simulation (authoritative)
     who: dict = {}  # id(injection event) -> its keyed author, or "chat"
+    newcomers: set = set()  # authors whose first move ever landed this run (replies: they come first)
     if u.phase == DIED:
         dropped = admission.take_batch(world.admission, limit=len(world.admission.queue))
         if dropped:
@@ -535,10 +563,17 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
             f = world.forecast
             known = f["stuck_gen"] if f and f["key"] == [u.history_base, u.phase] else False
             effects = comment_effects(u, items, known)
+            firsts = []
             for q, eff in zip(group, effects):  # the leaderboard
+                firsts.append(q["author"] not in world.scores and q["author"] not in newcomers)
+                if firsts[-1]:
+                    newcomers.add(q["author"])
                 if eff:
                     credit(world, q["author"], eff)
             inj_events = u.inject(items)
+            if flags & {"reply_comments", "reply_chat"}:  # to tell them what it did (replies.py)
+                for q, ev, eff, first in zip(group, [e for e in inj_events if e["type"] == "injection"], effects, firsts):
+                    replies.note(world, q, ev, eff, first, now, flags)
             for q, ev in zip(group, [e for e in inj_events if e["type"] == "injection"]):
                 who[id(ev)] = ("chat:" if q.get("chat") else "") + q["author"]
                 if ev["changed"]:
@@ -701,6 +736,12 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
             if v in views:  # the views it had when written: the next rewrite waits for more
                 slot["views"] = views[v]
             events.append({"type": "display", "what": "pinned_comment", "video": int(v)})
+
+    # Last, and only with what's left of the quota: tell the players what their moves did (replies.py)
+    if "reply_comments" in flags and u.phase != DIED:
+        replies.post_replies(world, yt, comments, now, events, world.key)
+    if "reply_chat" in flags and u.phase != DIED:
+        replies.post_chat_summary(world, yt, now, events)
 
     for d, n in PEOPLE_BEFORE.items():  # (a count of people by day, for the live page's chart)
         world.people_days.setdefault(str(d), n)

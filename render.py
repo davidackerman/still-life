@@ -333,6 +333,117 @@ def effect_suffix(effect: dict, flatline: int, gen_seconds: int) -> str:
     return f" · {b} → {a}" if a != b else f" · still {a}"
 
 
+def effect_gain(eff: dict) -> int:
+    """Generations of life one move gave (+) or took (-), if nobody else commented
+    (engine.effect_gens). No loop within the forecast counts as one at its horizon."""
+    def end(stuck):
+        return stuck if stuck is not None else eff["gen"] + eff.get("horizon", 30000)
+    return end(eff["after"]) - end(eff["before"])
+
+
+def signed_span(gens: int, gen_seconds: int) -> str:
+    """'+1d 6h', '−3h', '+2d' (as the leaderboard writes them)."""
+    span = short_span(abs(gens) * gen_seconds)
+    return ("+" if gens > 0 else "−") + (span[:-3] if span.endswith(" 0h") else span)
+
+
+def effect_words(eff: dict | None, changed: bool, flatline: int, gen_seconds: int, long: bool = False) -> str:
+    """What one move did to the time it has left if nobody else comments: '+1d 6h', '−3h',
+    'no change to its time'; `long` adds before → after: '+1d 6h (3d 21h → 5d 3h left)'.
+    A side beyond the forecast ('41d+') has no exact difference, so then only before → after."""
+    if not changed:
+        return "didn't change the board"
+    if eff is None:
+        return "changed the board"
+    h = eff.get("horizon", 30000)
+    b = life_left(eff["before"], eff["gen"], flatline, gen_seconds, h)
+    a = life_left(eff["after"], eff["gen"], flatline, gen_seconds, h)
+    gain = effect_gain(eff)
+    if a == b or gain == 0:
+        return f"no change to its time ({a} left)" if long else "no change to its time"
+    if eff["after"] is None or eff["before"] is None:
+        return f"{b} → {a} left"
+    return f"{signed_span(gain, gen_seconds)} ({b} → {a} left)" if long else signed_span(gain, gen_seconds)
+
+
+def when_at(launch_time: float, gen: int, gen_seconds: int, now_gen: int) -> str:
+    """'Wed 9:40 PM ET', with the date when it is more than 6 days from `now_gen`: 'Wed Dec 16, 9:40 PM ET'."""
+    far = abs(gen - now_gen) * gen_seconds > 6 * 86400
+    return _at(launch_time, gen, gen_seconds, "%a %b %d, %I:%M %p ET" if far else "%a %I:%M %p ET")
+
+
+def fate_line(u: Universe, forecast: dict | None, launch_time: float, gen_seconds: int = GEN_SECONDS,
+              horizon: int = 30000, short: bool = False) -> str:
+    """Where it stands now if nobody else comments, as a sentence ("If nobody else comments, it now dies
+    Wed 9:40 PM ET."), or `short` for the live chat ("Dies Wed 9:40 PM ET if nobody else plays.")."""
+    g, f = u.generation, forecast or {}
+    when = lambda gen: when_at(launch_time, gen, gen_seconds, g)  # noqa: E731
+    if u.phase == DIED:
+        return "It died." if short else "The universe has died."
+    if u.phase == FLATLINING:
+        return (f"STUCK in a loop: dies {when(u.deadline_gen)} unless someone plays." if short else
+                f"It's stuck in a loop: it dies {when(u.deadline_gen)} unless someone breaks it.")
+    if u.phase == CONTESTED:
+        if f.get("death_gen") is not None:
+            return (f"Loop broken for now: dies {when(f['death_gen'])} if nobody else plays." if short else
+                    f"The loop is broken for now. If nobody else comments, it dies {when(f['death_gen'])}.")
+        return (f"Loop broken for now: it lives if still changing {when(u.deadline_gen)}." if short else
+                f"The loop is broken for now: it lives if it's still changing {when(u.deadline_gen)}.")
+    if f.get("stuck_gen") is None:
+        days = (horizon + u.flatline_gens) * gen_seconds // 86400
+        return (f"No loop in sight for {days}+ days." if short else
+                f"If nobody else comments, it won't get stuck for at least {days} days.")
+    end = when(f["stuck_gen"] + u.flatline_gens)
+    return f"Dies {end} if nobody else plays." if short else f"If nobody else comments, it now dies {end}."
+
+
+REPLY_MARK = "🤖"  # every reply and chat summary starts with it; the bot never reads its own replies as moves
+# A few wordings, picked by the comment (so the replies don't all read the same: spam filters). No links.
+REPLY_TEMPLATES = ("{mark} {move} landed {when}: {effect}. {fate}",
+                   "{mark} Your {move} hit the board {when}: {effect}. {fate}",
+                   "{mark} Thanks for playing! {move} landed {when}: {effect}. {fate}")
+
+
+def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int = 0) -> str:
+    """The reply under a comment whose move landed (`rec`: replies.note's record). Only the move as the
+    board read it, never the comment's own words: a message without a command is 'a random patch at x,y'."""
+    when = _at(launch_time, rec["gen"], gen_seconds, "%a %I:%M %p ET")
+    eff = rec.get("eff")
+    if rec["command"].startswith("random"):
+        where = rec["command"].rsplit(" ", 1)[-1]
+        if not rec["changed"]:
+            return f"{REPLY_MARK} Your comment became a random patch at {where}, landed {when}, but didn't change the board. {fate}"
+        return (f"{REPLY_MARK} Your comment became a random patch at {where}, landed {when}: "
+                f"{effect_words(eff, True, flatline, gen_seconds, long=True)}. {fate}")
+    if not rec["changed"]:
+        nothing = "there was nothing alive there to erase" if rec.get("erase") else "didn't change the board"
+        return f"{REPLY_MARK} {rec['move']} landed {when}, but {nothing}. {fate}"
+    effect = effect_words(eff, True, flatline, gen_seconds, long=True)
+    if rec.get("erase"):
+        k = rec.get("killed", 0)
+        effect = f"erased {k} cell{'s' * (k != 1)}, {effect}"
+    t = REPLY_TEMPLATES[variant % len(REPLY_TEMPLATES)]
+    return t.format(mark=REPLY_MARK, move=rec["move"], when=when, effect=effect, fate=fate)
+
+
+def chat_summary(recs: list[dict], fate: str, flatline: int, gen_seconds: int, limit: int = 200) -> str:
+    """One live-chat message for the chat's moves since the last one: '🤖 3 moves landed: glider 40,20 se
+    +1d 6h · acorn 12,8 −3h · random patch +2h. Dies Wed 9:40 PM ET if nobody else plays.' Typed moves
+    only; within `limit` characters (YouTube's 200), the rest counted as 'and N more'."""
+    def item(r):
+        what = "random patch" if r["command"].startswith("random") else r["command"]
+        return f"{what} {effect_words(r.get('eff'), r['changed'], flatline, gen_seconds)}"
+    n = len(recs)
+    head, tail = f"{REPLY_MARK} {n} move{'s' * (n != 1)} landed: ", f". {fate}"
+    items = [item(r) for r in recs]
+    for k in range(len(items), 0, -1):
+        more = f" · and {n - k} more" if k < n else ""
+        text = head + " · ".join(items[:k]) + more + tail
+        if len(text) <= limit:
+            return text
+    return (head.rstrip(": ") + tail)[:limit]
+
+
 def lines_from_log(entries: list[dict], flatline: int, gen_seconds: int, burst: int = 3) -> list[str]:
     """Pinned-comment lines for a whole log, oldest first (effects matched by gen
     and command). A run with more than `burst` comments gets one summary line."""
