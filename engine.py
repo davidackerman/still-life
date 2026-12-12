@@ -36,7 +36,7 @@ from universe import ALIVE, CONTESTED, DIED, FLATLINING, GEN_SECONDS, Universe, 
 # the clock, not by how often the bot runs.
 TITLE_MIN_INTERVAL_S = 3 * 3600  # while ALIVE (the countdown is days long); 1 h until 2026-12-06 (the quota goes to
 # reading comments more often), 45 min until 2026-11-12
-TITLE_CRISIS_INTERVAL_S = 15 * 60  # stuck in a loop or contested: hours matter
+TITLE_CRISIS_INTERVAL_S = 30 * 60  # stuck in a loop or contested: hours matter (15 min until 2026-12-11: ~4,900 units a crisis day)
 PINNED_MIN_INTERVAL_S = 60 * 60  # the main video's status comment, and the newest Short's (45 min until 2026-11-12)
 PINNED_EXTRA_MIN_INTERVAL_S = 3 * 3600  # the second-newest Short's
 PINNED_OLD_EXTRA_MIN_INTERVAL_S = 12 * 3600  # ... and on older ones
