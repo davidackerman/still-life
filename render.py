@@ -405,9 +405,20 @@ REPLY_TEMPLATES = ("{mark} {move} landed {when}: {effect}. {fate}",
                    "{mark} Thanks for playing! {move} landed {when}: {effect}. {fate}")
 
 
+def reply_links(gen: int) -> str:
+    """Where to see a move: the 24/7 live stream, and the live page opened at the move's own generation
+    (docs/index.html reads ?gen=N), so its author can replay the moment it landed."""
+    return f"Watch it live: {STREAM_URL} · Replay your move: {LIVE_ADDRESS}/?gen={gen}"
+
+
 def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int = 0) -> str:
     """The reply under a comment whose move landed (`rec`: replies.note's record). Only the move as the
-    board read it, never the comment's own words: a message without a command is 'a random patch at x,y'."""
+    board read it, never the comment's own words: a message without a command is 'a random patch at x,y'.
+    It ends with where to see it: the live stream, and a replay of the moment it landed."""
+    return f"{_reply_body(rec, fate, launch_time, gen_seconds, flatline, variant)}\n{reply_links(rec['gen'])}"
+
+
+def _reply_body(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int) -> str:
     when = _at(launch_time, rec["gen"], gen_seconds, "%a %I:%M %p ET")
     eff = rec.get("eff")
     if rec["command"].startswith("random"):
