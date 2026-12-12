@@ -280,6 +280,31 @@ def test_a_long_summary_takes_two_messages_then_counts_the_rest():
         f"{render.REPLY_MARK} @player_number_1 glider 1,1 se blue landed: +1h 14m. {fate}"]
 
 
+def test_two_movers_read_as_replies_to_each():
+    eff = lambda g: {"gen": 10, "before": 2000, "after": 2000 + g, "horizon": 30000}  # noqa: E731
+    recs = [{"command": "random 5x5 at 90,12", "move": "random 5x5 at 90,12", "changed": True, "eff": eff(300),
+             "who": "@FirstViewer", "author": 1},
+            {"command": "acorn 127,37", "move": "acorn 127,37 red", "changed": True, "eff": eff(90),
+             "who": "@SecondViewer", "author": 2}]
+    assert render.chat_summaries(recs, "Dies Mon 2:12 AM ET if nobody else plays.", 720, 120) == [
+        f"{render.REPLY_MARK} @FirstViewer your message became a random patch at 90,12: +10h · @SecondViewer acorn "
+        "127,37 red landed: +3h. Dies Mon 2:12 AM ET if nobody else plays."]
+
+
+def test_a_shorter_wording_before_a_second_message():
+    fate = "Dies Mon 2:12 AM ET if nobody else plays."
+    eff = lambda g: {"gen": 10, "before": 2000, "after": 2000 + g, "horizon": 30000}  # noqa: E731
+    recs = [{"command": "random 5x5 at 6,43", "move": "random 5x5 at 6,43", "changed": True, "eff": eff(-480),
+             "who": "@example_viewer", "author": 1},
+            {"command": "acorn 127,37", "move": "acorn 127,37 red", "changed": True, "eff": eff(-330),
+             "who": "@another-viewer", "author": 2},
+            {"command": "random 5x5 at 14,38", "move": "random 5x5 at 14,38", "changed": True, "eff": eff(300),
+             "who": None, "author": 3}]
+    [msg] = render.chat_summaries(recs, fate, 720, 120)  # the full wording is over 200: one message all the same
+    assert msg == (f"{render.REPLY_MARK} @example_viewer random patch at 6,43: −16h · @another-viewer acorn 127,37 red: "
+                   f"−11h · random patch at 14,38: +10h. {fate}")
+
+
 def test_moves_that_cant_be_told_now_are_let_go():
     w, yt = world(), ReplyYT(chat=[chatter(1, "glider 40,20")], chat_live=False)
     engine.tick(w, LAUNCH + 600, yt, flags=ON)  # nothing live (or over the quota): not posted

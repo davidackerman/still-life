@@ -456,9 +456,13 @@ def chat_handle(display_name: str | None) -> str | None:
     return "@" + h
 
 
-def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool) -> str:
+def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool, compact: bool = False) -> str:
     """One chat move as the summary tells it: 'your message became a random patch at 90,12: +10h',
-    'acorn 127,37 red landed: +3h'. Never the message's own words."""
+    'acorn 127,37 red landed: +3h'; `compact` (when a run's moves don't fit one message otherwise):
+    'random patch at 90,12: +10h', 'acorn 127,37 red: +3h'. Never the message's own words."""
+    if compact:
+        what = f"random patch at {r['command'].rsplit(' ', 1)[-1]}" if r["command"].startswith("random") else r["move"]
+        return f"{what}: {effect_words(r.get('eff'), r['changed'], flatline, gen_seconds)}"
     if r["command"].startswith("random"):
         where = r["command"].rsplit(" ", 1)[-1]
         whose = "your message" if addressed else "a message"
@@ -475,17 +479,18 @@ def chat_summaries(recs: list[dict], fate: str, flatline: int, gen_seconds: int,
     """The live chat's messages for this run's chat moves, each mover addressed by @handle (`r["who"]`,
     in memory only; None: told without a name): '🤖 @AwflWaffl your message became a random patch at
     90,12: +10h · @Robloxdudeidfk acorn 127,37 red landed: +3h. Dies Mon 2:12 AM ET if nobody else plays.'
-    One person's moves go together ('; '). Each message within `limit` characters (YouTube's 200): when one
-    is not enough, up to `most` messages, the last ending with where it stands now; past that, 'and N more'."""
+    One person's moves go together ('; '). Each message within `limit` characters (YouTube's 200): when it
+    doesn't fit, the shorter wording (chat_item's compact), then up to `most` messages, the last ending with
+    where it stands now; past that, 'and N more'."""
     order: dict = {}
     for i, r in enumerate(recs):
         order.setdefault(r.get("author", i), len(order))
     units = sorted(((order[r.get("author", i)], i, r) for i, r in enumerate(recs)), key=lambda t: t[:2])
 
-    def text(part, tail):
+    def text(part, tail, compact=True):
         segs, prev = [], None
         for a, _, r in part:
-            item = chat_item(r, flatline, gen_seconds, bool(r.get("who")))
+            item = chat_item(r, flatline, gen_seconds, bool(r.get("who")), compact)
             if segs and a == prev:
                 segs[-1] += "; " + item
             else:
@@ -496,7 +501,9 @@ def chat_summaries(recs: list[dict], fate: str, flatline: int, gen_seconds: int,
     end = f". {fate}"
     if not units:
         return []
-    if len(text(units, end)) <= limit:
+    if len(text(units, end, compact=False)) <= limit:
+        return [text(units, end, compact=False)]
+    if len(text(units, end)) <= limit:  # the shorter wording, before a second message
         return [text(units, end)]
     out, rest = [], units
     while len(out) < most - 1 and len(rest) > 1:  # (the last message keeps at least one move)
