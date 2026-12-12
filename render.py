@@ -465,10 +465,10 @@ def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool, compact
         return f"{what}: {effect_words(r.get('eff'), r['changed'], flatline, gen_seconds)}"
     if r["command"].startswith("random"):
         where = r["command"].rsplit(" ", 1)[-1]
-        whose = "your message" if addressed else "a message"
+        whose = "your message became a random patch" if addressed else "random patch"  # (not addressed: not "your")
         if not r["changed"]:
-            return f"{whose} became a random patch at {where}, but didn't change the board"
-        return f"{whose} became a random patch at {where}: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
+            return f"{whose} at {where}, but didn't change the board"
+        return f"{whose} at {where}: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
     if not r["changed"]:
         return f"{r['move']} landed but didn't change the board"
     return f"{r['move']} landed: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"

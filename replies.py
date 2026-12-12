@@ -34,6 +34,8 @@ REPLY_PENDING_S = 6 * 3600  # a move not replied to by then is let go (its news 
 REPLY_HEADROOM = 300  # replies and summaries stop this far under the write limit (youtube.Quota.spend)
 CHAT_SUMMARY_MAX = 30  # live-chat messages a day (12, ten minutes apart and kept between runs, until 2026-12-12)
 CHAT_SUMMARY_PER_RUN = 2  # a run's summary may take two messages when one is too long; past that "and N more"
+MENTION_GAP_S = 15 * 60  # one @mention per person per 15 minutes; in between, their moves are listed without it
+MENTION_KEEP_S = 3600  # (when each was last mentioned, by keyed id: kept an hour)
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
@@ -50,6 +52,7 @@ def state(world, now: float) -> dict:
     r.setdefault("done", {})
     r.pop("chat_pending", None)  # (chat moves are no longer kept between runs: see post_chat_summary)
     r.pop("chat_at", None)
+    r["mentioned"] = {a: t for a, t in (r.get("mentioned") or {}).items() if now - t < MENTION_KEEP_S}
     r["pending"] = [p for p in r["pending"] if now - p["at"] < REPLY_PENDING_S and p["comment"] not in r["done"]]
     r["done"] = {k: t for k, t in r["done"].items() if now - t < admission.RETENTION_S}
     return r
@@ -158,7 +161,8 @@ def post_chat_summary(world, yt, landed: list[dict], comments: list, now: float,
     if room <= 0:
         return 0
     names = {admission.keyed(key, "comment", c.id): c.name for c in comments if c.video < 0}
-    recs = [{**m, "who": render.chat_handle(names.get(m["comment"]))} for m in landed]
+    fresh = lambda a: now - r["mentioned"].get(a, -1e18) >= MENTION_GAP_S  # noqa: E731 - not @mentioned lately
+    recs = [{**m, "who": render.chat_handle(names.get(m["comment"])) if fresh(m["author"]) else None} for m in landed]
     import engine
     fate = render.fate_line(world.universe, world.forecast, world.launch_time, world.gen_seconds,
                             engine.FORECAST_GENS, short=True)
@@ -174,6 +178,9 @@ def post_chat_summary(world, yt, landed: list[dict], comments: list, now: float,
             break
         posted += 1
         r["chat"] += 1
+        for m in recs:  # who was @mentioned: their keyed id and when, never the handle
+            if m["who"] and m["who"] in text:
+                r["mentioned"][m["author"]] = now
     if posted:  # (counts only: no handles, no text in the log)
         events.append({"type": "display", "what": "chat_summary", "moves": len(landed), "messages": posted})
     return posted

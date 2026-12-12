@@ -248,7 +248,7 @@ def test_one_persons_moves_go_together_and_odd_names_are_left_out():
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [msg] = yt.messages
     assert "@vw1 glider 40,20 se landed: " in msg and "; block 9,9 landed: " in msg  # one @, both moves
-    assert msg.count("@vw1") == 1 and " · a message became a random patch at " in msg
+    assert msg.count("@vw1") == 1 and " · random patch at " in msg and "your message" not in msg.split(" · ")[1]
     assert "Old Style" not in msg and "evil" not in msg and " · rpent 30,30 landed: " in msg
 
 
@@ -299,10 +299,32 @@ def test_a_shorter_wording_before_a_second_message():
             {"command": "acorn 127,37", "move": "acorn 127,37 red", "changed": True, "eff": eff(-330),
              "who": "@another-viewer", "author": 2},
             {"command": "random 5x5 at 14,38", "move": "random 5x5 at 14,38", "changed": True, "eff": eff(300),
-             "who": None, "author": 3}]
+             "who": "@third-viewer", "author": 3}]
     [msg] = render.chat_summaries(recs, fate, 720, 120)  # the full wording is over 200: one message all the same
     assert msg == (f"{render.REPLY_MARK} @example_viewer random patch at 6,43: −16h · @another-viewer acorn 127,37 red: "
-                   f"−11h · random patch at 14,38: +10h. {fate}")
+                   f"−11h · @third-viewer random patch at 14,38: +10h. {fate}")
+
+
+def test_one_mention_per_person_per_15_minutes():
+    w, yt = world(), ReplyYT(chat=[chatter(1, "hello", LAUNCH + 60, author="UCsame")])
+    engine.tick(w, LAUNCH + 120, yt, flags=ON)
+    assert yt.messages[-1].startswith(f"{render.REPLY_MARK} @vw1 your message became a random patch at ")
+    yt.chat = [chatter(2, "hi again", LAUNCH + 400, author="UCsame", name="@vw1"), chatter(3, "glider 9,9")]
+    t2 = LAUNCH + 120 + 5 * 60
+    engine.tick(w, t2, yt, flags=ON)  # 5 minutes later: listed, but not @mentioned (and not "your")
+    second = yt.messages[-1]
+    assert "random patch at " in second and "@vw1" not in second and "your message" not in second
+    assert "@vw3 glider 9,9 se landed: " in second  # others still are
+    yt.chat = [chatter(4, "back", LAUNCH + 1000, author="UCsame", name="@vw1")]
+    engine.tick(w, LAUNCH + 120 + 16 * 60, yt, flags=ON)  # 16 minutes after the mention: @ again
+    assert yt.messages[-1].startswith(f"{render.REPLY_MARK} @vw1 your message became a random patch at ")
+    mentioned = w.replies["mentioned"]
+    assert mentioned == {admission.keyed(KEY, "author", "UCsame"): LAUNCH + 120 + 16 * 60,
+                         admission.keyed(KEY, "author", "UCv3"): t2}  # keyed ids and times only
+    state = json.dumps(w.to_state()[0])
+    assert "@vw" not in state and "UCsame" not in state and "UCv3" not in state
+    replies.state(w, LAUNCH + 120 + 16 * 60 + replies.MENTION_KEEP_S)
+    assert w.replies["mentioned"] == {}  # forgotten after an hour
 
 
 def test_moves_that_cant_be_told_now_are_let_go():
