@@ -438,22 +438,79 @@ def _reply_body(rec: dict, fate: str, launch_time: float, gen_seconds: int, flat
     return t.format(mark=REPLY_MARK, move=rec["move"], when=when, effect=effect, fate=fate)
 
 
-def chat_summary(recs: list[dict], fate: str, flatline: int, gen_seconds: int, limit: int = 200) -> str:
-    """One live-chat message for the chat's moves since the last one: '🤖 3 moves landed: glider 40,20 se
-    +1d 6h · acorn 12,8 −3h · random patch +2h. Dies Wed 9:40 PM ET if nobody else plays.' Typed moves
-    only; within `limit` characters (YouTube's 200), the rest counted as 'and N more'."""
-    def item(r):
-        what = "random patch" if r["command"].startswith("random") else r["command"]
-        return f"{what} {effect_words(r.get('eff'), r['changed'], flatline, gen_seconds)}"
-    n = len(recs)
-    head, tail = f"{REPLY_MARK} {n} move{'s' * (n != 1)} landed: ", f". {fate}"
-    items = [item(r) for r in recs]
-    for k in range(len(items), 0, -1):
-        more = f" · and {n - k} more" if k < n else ""
-        text = head + " · ".join(items[:k]) + more + tail
-        if len(text) <= limit:
-            return text
-    return (head.rstrip(": ") + tail)[:limit]
+_HANDLE_RE = re.compile(r"[\w.\-]{3,30}")  # a YouTube handle: 3-30 letters, digits, _ - . (any script)
+
+
+def chat_handle(display_name: str | None) -> str | None:
+    """'@handle' to address a chat player by, from the live chat's authorDetails.displayName, which is the
+    @handle for most players now. Only a plausible handle: anything else (an old-style display name with
+    spaces, odd characters, or anything that could read as a web address) gives None, and the move is
+    told without a name. Used in memory only: never stored, never logged."""
+    name = (display_name or "").strip()
+    if not name.startswith("@"):
+        return None
+    h = name[1:]
+    if (not _HANDLE_RE.fullmatch(h) or h[0] in ".-" or h[-1] in ".-" or ".." in h
+            or re.search(r"\.[^\W\d_]{2,}", h) or h.lower().startswith("www")):  # "@name.com", "@www..."
+        return None
+    return "@" + h
+
+
+def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool) -> str:
+    """One chat move as the summary tells it: 'your message became a random patch at 90,12: +10h',
+    'acorn 127,37 red landed: +3h'. Never the message's own words."""
+    if r["command"].startswith("random"):
+        where = r["command"].rsplit(" ", 1)[-1]
+        whose = "your message" if addressed else "a message"
+        if not r["changed"]:
+            return f"{whose} became a random patch at {where}, but didn't change the board"
+        return f"{whose} became a random patch at {where}: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
+    if not r["changed"]:
+        return f"{r['move']} landed but didn't change the board"
+    return f"{r['move']} landed: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
+
+
+def chat_summaries(recs: list[dict], fate: str, flatline: int, gen_seconds: int, limit: int = 200,
+                   most: int = 2) -> list[str]:
+    """The live chat's messages for this run's chat moves, each mover addressed by @handle (`r["who"]`,
+    in memory only; None: told without a name): '🤖 @AwflWaffl your message became a random patch at
+    90,12: +10h · @Robloxdudeidfk acorn 127,37 red landed: +3h. Dies Mon 2:12 AM ET if nobody else plays.'
+    One person's moves go together ('; '). Each message within `limit` characters (YouTube's 200): when one
+    is not enough, up to `most` messages, the last ending with where it stands now; past that, 'and N more'."""
+    order: dict = {}
+    for i, r in enumerate(recs):
+        order.setdefault(r.get("author", i), len(order))
+    units = sorted(((order[r.get("author", i)], i, r) for i, r in enumerate(recs)), key=lambda t: t[:2])
+
+    def text(part, tail):
+        segs, prev = [], None
+        for a, _, r in part:
+            item = chat_item(r, flatline, gen_seconds, bool(r.get("who")))
+            if segs and a == prev:
+                segs[-1] += "; " + item
+            else:
+                segs.append(f"{r['who']} {item}" if r.get("who") else item)
+            prev = a
+        return f"{REPLY_MARK} " + " · ".join(segs) + tail
+
+    end = f". {fate}"
+    if not units:
+        return []
+    if len(text(units, end)) <= limit:
+        return [text(units, end)]
+    out, rest = [], units
+    while len(out) < most - 1 and len(rest) > 1:  # (the last message keeps at least one move)
+        k = min(len(rest) - 1, max([k for k in range(1, len(rest)) if len(text(rest[:k], " …")) <= limit] or [1]))
+        out.append(text(rest[:k], " …"))
+        rest = rest[k:]
+    if len(text(rest, end)) <= limit:
+        return out + [text(rest, end)]
+    for k in range(len(rest) - 1, -1, -1):
+        last = text(rest[:k], f" · and {len(rest) - k} more{end}") if k else (
+            f"{REPLY_MARK} {len(rest)} more move{'s' * (len(rest) != 1)} landed{end}")
+        if len(last) <= limit:
+            return out + [last]
+    return out
 
 
 def lines_from_log(entries: list[dict], flatline: int, gen_seconds: int, burst: int = 3) -> list[str]:

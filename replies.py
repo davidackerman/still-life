@@ -6,8 +6,12 @@ Shorts get ~1K views, but few viewers comment a move. A reply ("glider 40,20 lan
 
 Both are writes (50 quota units each), so they are capped and come last: at most REPLY_MAX comment
 replies a day (people who never played before first, then the biggest change to its lifespan; a few kept
-for newcomers), at most CHAT_SUMMARY_MAX chat summaries a day and one per run, all non-critical and
-REPLY_HEADROOM under the write limit, so the reads and the status comments and titles keep their share.
+for newcomers), at most CHAT_SUMMARY_MAX chat messages a day (one per run, two when one is too long), all
+non-critical and REPLY_HEADROOM under the write limit, so the reads and the status comments and titles
+keep their share.
+
+The chat summary addresses each mover by @handle, posted in the same run their messages were read, while
+the handles are in memory: they are never stored (state/ is public) and never logged.
 
 Never a reply to the channel's own comments or its status comments, and never the comment's own
 words: only the move as the board read it ("Your comment became a random patch at 56,3"). What was
@@ -28,9 +32,8 @@ REPLY_PER_AUTHOR = 2  # replies a day to any one person (keyed)
 REPLY_PER_RUN = 3
 REPLY_PENDING_S = 6 * 3600  # a move not replied to by then is let go (its news is old)
 REPLY_HEADROOM = 300  # replies and summaries stop this far under the write limit (youtube.Quota.spend)
-CHAT_SUMMARY_MAX = 12  # live-chat summaries a day
-CHAT_SUMMARY_GAP_S = 10 * 60  # between two summaries; the moves in between wait for the next one
-CHAT_PENDING_S = 2 * 3600
+CHAT_SUMMARY_MAX = 30  # live-chat messages a day (12, ten minutes apart and kept between runs, until 2026-12-12)
+CHAT_SUMMARY_PER_RUN = 2  # a run's summary may take two messages when one is too long; past that "and N more"
 PACIFIC = ZoneInfo("America/Los_Angeles")
 
 
@@ -43,18 +46,19 @@ def state(world, now: float) -> dict:
     r = world.replies
     if r.get("day") != _day(now):
         r.update(day=_day(now), comments=0, chat=0, authors={})
-    for k in ("pending", "chat_pending"):
-        r.setdefault(k, [])
+    r.setdefault("pending", [])
     r.setdefault("done", {})
+    r.pop("chat_pending", None)  # (chat moves are no longer kept between runs: see post_chat_summary)
+    r.pop("chat_at", None)
     r["pending"] = [p for p in r["pending"] if now - p["at"] < REPLY_PENDING_S and p["comment"] not in r["done"]]
-    r["chat_pending"] = [p for p in r["chat_pending"] if now - p["at"] < CHAT_PENDING_S]
     r["done"] = {k: t for k, t in r["done"].items() if now - t < admission.RETENTION_S}
     return r
 
 
-def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, flags) -> None:
-    """Remember a move that just landed (the queued move `q`, its injection event and effect) for a reply
-    later this run or on a later one. Game data and keyed ids only."""
+def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, flags, chat_out: list | None = None) -> None:
+    """Remember a move that just landed (the queued move `q`, its injection event and effect): a comment's
+    for a reply later this run or on a later one (game data and keyed ids only, in world.replies); a chat
+    move's for this run's chat summary only (`chat_out`, in memory)."""
     chat = bool(q.get("chat"))
     if ("reply_chat" if chat else "reply_comments") not in flags:
         return
@@ -63,7 +67,8 @@ def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, fl
            "at": now, **({"erase": True, "killed": ev.get("killed", 0)} if ev.get("erase") else {}),
            **({"eff": {k: eff[k] for k in ("gen", "before", "after", "horizon")}} if eff else {})}
     if chat:
-        r["chat_pending"].append(rec)
+        if chat_out is not None:
+            chat_out.append({**rec, "comment": q["comment"], "author": q["author"]})
     elif q["comment"] not in r["done"]:
         r["pending"].append({**rec, "comment": q["comment"], "author": q["author"], "first": first})
 
@@ -139,25 +144,36 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
     return posted
 
 
-def post_chat_summary(world, yt, now: float, events: list[dict]) -> bool:
-    """One message in the live chat about the chat's moves since the last one, at most every
-    CHAT_SUMMARY_GAP_S and CHAT_SUMMARY_MAX a day. True if posted."""
-    if not hasattr(yt, "insert_chat_message"):
-        return False
+def post_chat_summary(world, yt, landed: list[dict], comments: list, now: float, events: list[dict],
+                      key: bytes) -> int:
+    """Tell the live chat what this run's chat moves did, in the same run they were read: each mover
+    addressed by @handle (render.chat_handle, from the messages read this run), one message, or two when
+    one is too long (CHAT_SUMMARY_MAX a day). The handles are only in memory: nothing about these moves
+    is kept, so moves whose message can't be posted now (quota, nothing live) are let go. A move read on
+    an earlier run (scheduled for later) is told without a name. Returns the messages posted."""
+    if not landed or not hasattr(yt, "insert_chat_message"):
+        return 0
     r = state(world, now)
-    if not r["chat_pending"] or r["chat"] >= CHAT_SUMMARY_MAX or now - r.get("chat_at", 0) < CHAT_SUMMARY_GAP_S:
-        return False
+    room = CHAT_SUMMARY_MAX - r["chat"]
+    if room <= 0:
+        return 0
+    names = {admission.keyed(key, "comment", c.id): c.name for c in comments if c.video < 0}
+    recs = [{**m, "who": render.chat_handle(names.get(m["comment"]))} for m in landed]
     import engine
     fate = render.fate_line(world.universe, world.forecast, world.launch_time, world.gen_seconds,
                             engine.FORECAST_GENS, short=True)
-    text = render.chat_summary(r["chat_pending"], fate, world.universe.flatline_gens, world.gen_seconds)
-    sent = {}
-    out = _post(world, "chat_summary", now, lambda: sent.setdefault(
-        "id", yt.insert_chat_message(text, headroom=REPLY_HEADROOM)), events)
-    if out != "ok" or not sent.get("id"):  # skipped, failed, or no chat live: the moves wait (a while)
-        return False
-    events.append({"type": "display", "what": "chat_summary", "moves": len(r["chat_pending"])})
-    r["chat"] += 1
-    r["chat_at"] = now
-    r["chat_pending"] = []
-    return True
+    import youtube
+    texts = render.chat_summaries(recs, fate, world.universe.flatline_gens, world.gen_seconds,
+                                  limit=youtube.CHAT_MESSAGE_MAX, most=min(CHAT_SUMMARY_PER_RUN, room))
+    posted = 0
+    for text in texts:
+        sent = {}
+        out = _post(world, "chat_summary", now, lambda: sent.setdefault(
+            "id", yt.insert_chat_message(text, headroom=REPLY_HEADROOM)), events)
+        if out != "ok" or not sent.get("id"):  # skipped, failed, or nothing live: let them go
+            break
+        posted += 1
+        r["chat"] += 1
+    if posted:  # (counts only: no handles, no text in the log)
+        events.append({"type": "display", "what": "chat_summary", "moves": len(landed), "messages": posted})
+    return posted

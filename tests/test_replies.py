@@ -1,5 +1,6 @@
 """Replies to moves (replies.py): under the comment, and a summary in the live chat."""
 import datetime as dt
+import json
 
 import pytest
 
@@ -25,8 +26,8 @@ def at(t):
     return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def player(cid, author, text, t=LAUNCH + 60, video=0, owner=False, reply=False):
-    return Comment(cid, author, at(t), text, video=video, by_owner=owner, reply=reply)
+def player(cid, author, text, t=LAUNCH + 60, video=0, owner=False, reply=False, name=""):
+    return Comment(cid, author, at(t), text, video=video, by_owner=owner, reply=reply, name=name)
 
 
 class ReplyYT:
@@ -215,39 +216,93 @@ def test_the_daily_counts_start_again_each_pacific_day():
     assert replies.state(w, LAUNCH + 86400)["comments"] == 0 and w.replies["chat"] == 0
 
 
-def test_the_live_chat_gets_one_summary_per_run_and_not_too_often():
-    chat = [player(f"chat:m{i}", f"v{i}", t, LAUNCH + 60, video=youtube.CHAT)
-            for i, t in enumerate(["glider 40,20", "acorn 12,8", "hello there"])]
+def chatter(i, text, t=LAUNCH + 60, name=None, author=None):
+    return player(f"chat:m{i}", author or f"UCv{i}", text, t, video=youtube.CHAT,
+                  name=f"@vw{i}" if name is None else name)
+
+
+def test_the_live_chat_is_told_in_the_same_run_each_mover_by_handle():
+    chat = [chatter(1, "glider 40,20"), chatter(2, "acorn 12,8 red"), chatter(3, "my secret words")]
     w, yt = world(), ReplyYT(chat=chat)
-    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [msg] = yt.messages
-    assert msg.startswith(f"{render.REPLY_MARK} 3 moves landed: glider 40,20 se ") and " · acorn 12,8 " in msg
-    assert " · random patch " in msg and "hello" not in msg and len(msg) <= 200
-    assert msg.endswith(" if nobody else plays.") or "No loop in sight" in msg
+    assert msg.startswith(f"{render.REPLY_MARK} @vw1 glider 40,20 se landed: ")
+    assert " · @vw2 acorn 12,8 red landed: " in msg
+    assert " · @vw3 your message became a random patch at " in msg and "secret" not in msg
+    assert msg.endswith(" if nobody else plays.") and len(msg) <= youtube.CHAT_MESSAGE_MAX
     assert yt.replies == []  # chat moves get the summary, not replies
-    yt.chat = [player("chat:m9", "v9", "block 5,5", LAUNCH + 700, video=youtube.CHAT)]
-    engine.tick(w, LAUNCH + 800, yt, flags=ON)
-    assert len(yt.messages) == 1  # too soon: it waits for the next one
-    engine.tick(w, LAUNCH + 600 + replies.CHAT_SUMMARY_GAP_S, yt, flags=ON)
-    assert len(yt.messages) == 2 and yt.messages[1].startswith(f"{render.REPLY_MARK} 1 move landed: block 5,5 ")
-    engine.tick(w, LAUNCH + 600 + 3 * replies.CHAT_SUMMARY_GAP_S, yt, flags=ON)
+    state, log = json.dumps(w.to_state()[0]), json.dumps(ev)
+    assert "@vw" not in state and "@vw" not in log  # handles: in memory only, never stored or logged
+    assert "chat_pending" not in state
+    yt.chat = [chatter(9, "block 5,5", LAUNCH + 700)]
+    engine.tick(w, LAUNCH + 800, yt, flags=ON)  # the next run: no waiting
+    assert yt.messages[1].startswith(f"{render.REPLY_MARK} @vw9 block 5,5 landed: ")
+    engine.tick(w, LAUNCH + 1100, yt, flags=ON)
     assert len(yt.messages) == 2  # no new moves: nothing to say
 
 
-def test_a_long_summary_counts_the_rest():
-    recs = [{"command": f"glider {i},{i} se", "changed": True,
-             "eff": {"gen": 10, "before": 2000, "after": 2000 + 37 * i, "horizon": 30000}} for i in range(1, 15)]
-    text = render.chat_summary(recs, "Dies Wed Dec 16, 9:40 PM ET if nobody else plays.", 720, 120)
-    assert len(text) <= 200 and " · and " in text and text.endswith(" more. Dies Wed Dec 16, 9:40 PM ET if nobody else plays.")
+def test_one_persons_moves_go_together_and_odd_names_are_left_out():
+    chat = [chatter(1, "glider 40,20", author="UCa"), chatter(2, "hello", name="Old Style Name"),
+            chatter(3, "block 9,9", author="UCa", name="@vw1"), chatter(4, "rpent 30,30", name="@evil.com")]
+    w, yt = world(), ReplyYT(chat=chat)
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    [msg] = yt.messages
+    assert "@vw1 glider 40,20 se landed: " in msg and "; block 9,9 landed: " in msg  # one @, both moves
+    assert msg.count("@vw1") == 1 and " · a message became a random patch at " in msg
+    assert "Old Style" not in msg and "evil" not in msg and " · rpent 30,30 landed: " in msg
+
+
+@pytest.mark.parametrize("name, handle", [
+    ("@AwflWaffl", "@AwflWaffl"), ("@Robloxdudeidfk", "@Robloxdudeidfk"), ("@ゆうき_01", "@ゆうき_01"),
+    ("  @a-b_c.9 ", "@a-b_c.9"), ("Viv", None), ("Old Style Name", None), ("@ab", None), ("@" + "x" * 31, None),
+    ("@evil.com", None), ("@john.doe", None), ("@www.site", None), ("@-dash", None), ("@a b", None),
+    ("@https://x.y", None), ("@x<script>", None), ("", None), (None, None)])
+def test_only_plausible_handles_are_used(name, handle):
+    assert render.chat_handle(name) == handle
+
+
+def test_a_long_summary_takes_two_messages_then_counts_the_rest():
+    fate = "Dies Wed Dec 16, 9:40 PM ET if nobody else plays."
+    eff = lambda i: {"gen": 10, "before": 2000, "after": 2000 + 37 * i, "horizon": 30000}  # noqa: E731
+    recs = [{"command": f"glider {i},{i} se", "move": f"glider {i},{i} se blue", "changed": True, "eff": eff(i),
+             "who": f"@player_number_{i}", "author": i} for i in range(1, 15)]
+    two = render.chat_summaries(recs[:4], fate, 720, 120)
+    assert len(two) == 2 and all(len(m) <= 200 for m in two)
+    assert two[0].endswith(" …") and two[1].endswith(fate) and " · and " not in two[1]
+    assert sum(m.count("@player_number_") for m in two) == 4  # all four told
+    many = render.chat_summaries(recs, fate, 720, 120)
+    assert len(many) == 2 and all(len(m) <= 200 for m in many) and " · and " in many[1]
+    told = sum(m.count("@player_number_") for m in many)
+    assert many[1].endswith(f" · and {14 - told} more. {fate}")
+    one = render.chat_summaries(recs, fate, 720, 120, most=1)
+    assert len(one) == 1 and " more. " in one[0]
+    assert render.chat_summaries(recs[:1], fate, 720, 120) == [
+        f"{render.REPLY_MARK} @player_number_1 glider 1,1 se blue landed: +1h 14m. {fate}"]
+
+
+def test_moves_that_cant_be_told_now_are_let_go():
+    w, yt = world(), ReplyYT(chat=[chatter(1, "glider 40,20")], chat_live=False)
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)  # nothing live (or over the quota): not posted
+    yt.chat_live = True
+    engine.tick(w, LAUNCH + 900, yt, flags=ON)
+    assert yt.messages == [] and "chat_pending" not in w.replies  # never kept for later
 
 
 def test_chat_summaries_are_capped_per_day():
     w = world()
     for i in range(replies.CHAT_SUMMARY_MAX + 3):
-        t = LAUNCH + 600 + i * replies.CHAT_SUMMARY_GAP_S
-        yt = ReplyYT(chat=[player(f"chat:m{i}", "v", f"block {i},5", t - 30, video=youtube.CHAT)])
-        engine.tick(w, t, yt, flags=ON)
-    assert w.replies["chat"] == replies.CHAT_SUMMARY_MAX
+        t = LAUNCH + 600 + i * 300
+        engine.tick(w, t, ReplyYT(chat=[chatter(i, f"block {i},5", t - 30)]), flags=ON)
+    assert w.replies["chat"] == replies.CHAT_SUMMARY_MAX == 30
+
+
+def test_old_state_with_chat_moves_waiting_drops_them():
+    w = world()
+    w.replies = {"day": replies._day(LAUNCH), "comments": 0, "chat": 1, "authors": {}, "done": {}, "pending": [],
+                 "chat_pending": [{"gen": 1, "command": "block 1,1", "move": "block 1,1", "changed": True,
+                                   "at": LAUNCH}], "chat_at": LAUNCH}
+    replies.state(w, LAUNCH + 60)
+    assert "chat_pending" not in w.replies and "chat_at" not in w.replies and w.replies["chat"] == 1
 
 
 def test_off_by_default():

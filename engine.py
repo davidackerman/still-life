@@ -597,6 +597,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     # 2. simulation (authoritative)
     who: dict = {}  # id(injection event) -> its keyed author, or "chat"
     newcomers: set = set()  # authors whose first move ever landed this run (replies: they come first)
+    landed_chat: list = []  # this run's chat moves, for its chat summary (replies.py; in memory only)
     if u.phase == DIED:
         dropped = admission.take_batch(world.admission, limit=len(world.admission.queue))
         if dropped:
@@ -643,7 +644,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
             inj_events = u.inject(items)
             if flags & {"reply_comments", "reply_chat"}:  # to tell them what it did (replies.py)
                 for q, ev, eff, first in zip(group, [e for e in inj_events if e["type"] == "injection"], effects, firsts):
-                    replies.note(world, q, ev, eff, first, now, flags)
+                    replies.note(world, q, ev, eff, first, now, flags, landed_chat)
             for q, ev in zip(group, [e for e in inj_events if e["type"] == "injection"]):
                 who[id(ev)] = ("chat:" if q.get("chat") else "") + q["author"]
                 if ev["changed"]:
@@ -855,7 +856,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     if "reply_comments" in flags and u.phase != DIED:
         replies.post_replies(world, yt, comments, now, events, world.key)
     if "reply_chat" in flags and u.phase != DIED:
-        replies.post_chat_summary(world, yt, now, events)
+        replies.post_chat_summary(world, yt, landed_chat, comments, now, events, world.key)
 
     for d, n in PEOPLE_BEFORE.items():  # (a count of people by day, for the live page's chart)
         world.people_days.setdefault(str(d), n)
