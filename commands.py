@@ -3,7 +3,7 @@
 Grammar (case-insensitive; the earliest valid command anywhere in the text wins):
 
     glider x,y [ne|nw|se|sw]     default direction se
-    block x,y | blinker x,y | rpent x,y | acorn x,y
+    block x,y | blinker x,y | rpent x,y | acorn x,y    ("square" is another word for block)
     eheptomino x,y | multum x,y | hook x,y | herschel x,y   the race Short's shapes (RACE_PICKS)
     cells x,y x,y ...            1 to 25 cells
     random x,y                   a 5x5 random patch (below), its top-left at x,y
@@ -75,7 +75,7 @@ MAX_CELLS = 25
 _COORD = r"([0-9]+)\s*,\s*([0-9]+)"
 _PATTERN_COORD = r"(?:\(\s*)?([0-9]+)\s*(?:,|\.|x|×|\s)\s*([0-9]+)(?:\s*\))?"  # "15,15", "15x15", "15 15", "15.15", "(15, 15)"
 _PATTERN_RE = re.compile(
-    rf"\b(glider|block|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+{_PATTERN_COORD}(?:\s+(ne|nw|se|sw)\b)?",
+    rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+{_PATTERN_COORD}(?:\s+(ne|nw|se|sw)\b)?",
     re.IGNORECASE | re.ASCII,
 )
 # "random 46 56", "random at 46,56", "random 5x5 at 46,56" (the move list's words); "random 5x5" alone is no spot
@@ -83,20 +83,21 @@ _RANDOM_RE = re.compile(rf"\brandom\s+(?:5\s*[x×]\s*5\s+(?:at\s+)?|at\s+)?(?!5\
                         re.IGNORECASE | re.ASCII)
 _CELLS_RE = re.compile(rf"\bcells((?:\s+{_COORD})+)", re.IGNORECASE | re.ASCII)
 # a pattern's name with no number after it (any digits, so "block ١,٢" is not one, nor "acorn -1,5")
-_BARE_RE = re.compile(r"\b(glider|block|blinker|rpent|acorn)\b(?!\s*[-+]?\s*\d)(?:\s+(ne|nw|se|sw)\b)?", re.IGNORECASE)
+_BARE_RE = re.compile(r"\b(glider|block|square|blinker|rpent|acorn)\b(?!\s*[-+]?\s*\d)(?:\s+(ne|nw|se|sw)\b)?", re.IGNORECASE)
 # a place on its own, "8,56" or "8, 56" or "(8, 56)": not part of a longer number or list ("1,000", "-1,5", "1,2,3")
 _NUM = r"(0|[1-9][0-9]{0,2})"
 _PLACE_RE = re.compile(rf"(?<![\w.,+\-]){_NUM}\s*,\s*{_NUM}(?![\w.,])", re.ASCII)
 _PAIR_RE = re.compile(_COORD, re.ASCII)
 COLORS = ("red", "orange", "yellow", "blue", "purple", "pink", "cyan")  # paint 1..7 (0: unpainted)
 _COLOR_RE = re.compile(rf"\b({'|'.join(COLORS)})\b", re.IGNORECASE | re.ASCII)
+ALIASES = {"square": "block"}  # other words people use for a pattern ("blue square": a blue block)
 ERASE = "black"  # with a named pattern: its cells die instead (Command.erase)
 ERASERS = ("glider", "block", "blinker", "rpent", "acorn")  # what "black" works with, and "random" said in words (not cells)
 _RANDOM_WORD_RE = re.compile(r"\brandom\b", re.IGNORECASE | re.ASCII)
 # What "1".."4" hatch: the latest race Short's shapes, in its tiles' order (life.PATTERNS). A new race: change this.
 RACE_PICKS = ("eheptomino", "multum", "hook", "herschel")
 _PICK_TOKEN_RE = re.compile(r"[a-z]+|[0-9]+", re.IGNORECASE | re.ASCII)
-_ANY_NAME_RE = re.compile(r"\b(glider|block|blinker|rpent|acorn|eheptomino|multum|hook|herschel|random|cells)\b",
+_ANY_NAME_RE = re.compile(r"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel|random|cells)\b",
                           re.IGNORECASE | re.ASCII)
 MAX_PICK_WORDS = 6
 _ERASE_RE = re.compile(rf"\b{ERASE}\b", re.IGNORECASE | re.ASCII)
@@ -127,7 +128,7 @@ def _candidates(text: str, shape, comment_id: str = "", whole: str = ""):
     """Yield (start_offset, Command | None) for every command-shaped match.
     `whole`: the comment's full text, which a random patch's bits come from."""
     for m in _PATTERN_RE.finditer(text):
-        kind, x, y = m.group(1).lower(), int(m.group(2)), int(m.group(3))
+        kind, x, y = ALIASES.get(m.group(1).lower(), m.group(1).lower()), int(m.group(2)), int(m.group(3))
         if not _in_range(x, y, shape):
             yield m.start(), None
             continue
@@ -171,7 +172,7 @@ def bare_pattern(comment_id: str, text: str, shape=(life.H, life.W), at: tuple[i
     m = _BARE_RE.search(text)
     if not m:
         return None
-    kind = m.group(1).lower()
+    kind = ALIASES.get(m.group(1).lower(), m.group(1).lower())
     x, y = at if at is not None else _spot(comment_id, text, shape)[:2]
     if kind == "glider":
         direction = (m.group(2) or "se").lower()

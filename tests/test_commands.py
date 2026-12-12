@@ -280,3 +280,24 @@ def test_the_race_shapes_are_the_videos_seven_cell_shapes():
     for kind, s in rows.items():
         want = {(x, y) for y, r in enumerate(s.split("|")) for x, ch in enumerate(r) if ch == "O"}
         assert set(life.PATTERNS[kind]) == want and len(want) == 7
+
+
+def test_square_is_another_word_for_block():
+    c = commands.parse("c", "square 10,20")
+    assert (c.kind, c.desc, set(c.cells)) == ("block", "block 10,20", at("block", 10, 20))
+    blue = commands.parse("c7", "blue square")  # no place: a blue block at the comment's spot (as "blue block")
+    x, y, _ = commands._spot("c7", "blue square", (life.H, life.W))
+    assert (blue.kind, blue.color, blue.desc, set(blue.cells)) == ("block", "blue", f"block {x},{y}", at("block", x, y))
+    lone = commands.parse("c9", "square")
+    x, y, _ = commands._spot("c9", "square", (life.H, life.W))
+    assert lone.desc == f"block {x},{y}" and lone.color is None
+    assert commands.parse("c", "Square 10,20 blue").color == "blue"
+    assert commands.parse("c", "square 10,20 black").erase  # erases as a block does
+    assert commands.parse("c", "a blue square at 8, 56").desc == "block 8,56"
+
+
+def test_everything_else_reads_as_before():
+    assert commands.parse("c", "block 3,3").desc == "block 3,3"
+    assert commands.parse("c", "glider 1,2 then square 5,5").kind == "glider"  # the earliest command still wins
+    assert commands.parse("c", "squared 4,4").kind == "random"  # only the word itself
+    assert commands.parse("c", "square 2").kind == "random"  # like "block 2": a pattern's name with a number
