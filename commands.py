@@ -8,8 +8,9 @@ Grammar (case-insensitive; the earliest valid command anywhere in the text wins)
     cells x,y x,y ...            1 to 25 cells
     random x,y                   a 5x5 random patch (below), its top-left at x,y
 
-A pattern's x,y may also be written "x y", "x x y", "x.y" or "(x, y)" ("acorn 15x15",
-"glider 10 20 ne"), since people write them that way; `cells` needs commas.
+A pattern's x,y may also be written "x y", "xXy", "x×y", "x;y", "x.y" or "(x, y)", and
+after "at" ("acorn 15x15", "glider 10 20 ne", "block at 45 35"), since people write them
+that way; `cells` needs commas.
 `random` also takes "random at x,y" and the move list's own "random 5x5 at x,y";
 "random 5x5" alone is the size, not a spot.
 
@@ -23,6 +24,11 @@ A comment with no valid command but a place on its own, "x,y" with a comma
 the pattern named anywhere in it ("glider red 8,56", "a block at 10,20"), or
 else its random patch (below). People write a place like that and expect it
 to count (Nov 25: "8, 56 red" and "1,1 red" in the live chat).
+A place written another way ("45x35", "45×35", "45 35", "45;35", "(45 35)") counts
+too, but only when that is all the comment says besides pattern names, colors,
+"black", "at" and "random" ("45x35 blue", "12 7 pink", "blue 45;35"; Dec 12: "45x35
+blue" on a Short landed at a random spot): numbers in a sentence ("top 10 50 cent
+songs") stay a plain message.
 A comment with no valid command but a pattern's name on its own, with no
 number after it ("block", "glider ne", "acorn red"), places that pattern (the
 first such name) at its place, or the spot (x, y) below; a glider heads se unless
@@ -73,9 +79,11 @@ import life
 
 MAX_CELLS = 25
 _COORD = r"([0-9]+)\s*,\s*([0-9]+)"
-_PATTERN_COORD = r"(?:\(\s*)?([0-9]+)\s*(?:,|\.|x|×|\s)\s*([0-9]+)(?:\s*\))?"  # "15,15", "15x15", "15 15", "15.15", "(15, 15)"
-_PATTERN_RE = re.compile(
-    rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+{_PATTERN_COORD}(?:\s+(ne|nw|se|sw)\b)?",
+# "15,15", "15x15", "15X15", "15×15", "15 15", "15;15", "15.15", "(15, 15)"
+_PATTERN_COORD = r"(?:\(\s*)?([0-9]+)\s*(?:,|;|\.|x|×|\s)\s*([0-9]+)(?:\s*\))?"
+_PATTERN_RE = re.compile(  # ... and after "at": "block at 45 35"
+    rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+(?:at\s+)?{_PATTERN_COORD}"
+    rf"(?:\s+(ne|nw|se|sw)\b)?",
     re.IGNORECASE | re.ASCII,
 )
 # "random 46 56", "random at 46,56", "random 5x5 at 46,56" (the move list's words); "random 5x5" alone is no spot
@@ -88,6 +96,10 @@ _BARE_RE = re.compile(r"\b(glider|block|square|blinker|rpent|acorn)\b(?!\s*[-+]?
 _NUM = r"(0|[1-9][0-9]{0,2})"
 _PLACE_RE = re.compile(rf"(?<![\w.,+\-]){_NUM}\s*,\s*{_NUM}(?![\w.,])", re.ASCII)
 _PAIR_RE = re.compile(_COORD, re.ASCII)
+# a place written another way, "45x35", "45×35", "45 35", "45;35", "(45 35)": only in a comment that says nothing else
+# (loose_place); not part of a longer number or list
+_LOOSE_RE = re.compile(rf"(?<![\w.,;+\-])(?:\(\s*)?{_NUM}\s*(?:,|;|x|×|\s)\s*{_NUM}(?:\s*\))?(?![\w.,;])",
+                       re.IGNORECASE | re.ASCII)
 COLORS = ("red", "orange", "yellow", "blue", "purple", "pink", "cyan")  # paint 1..7 (0: unpainted)
 _COLOR_RE = re.compile(rf"\b({'|'.join(COLORS)})\b", re.IGNORECASE | re.ASCII)
 ALIASES = {"square": "block"}  # other words people use for a pattern ("blue square": a blue block)
@@ -167,6 +179,27 @@ def place(text: str, shape=(life.H, life.W)) -> tuple[int, int] | None:
     return None
 
 
+# What a comment may say besides one place for that place to count when written loosely (loose_place)
+_GRAMMAR_WORDS = frozenset({"glider", "block", "square", "blinker", "rpent", "acorn", "eheptomino", "multum", "hook",
+                            "herschel", "random", "ne", "nw", "se", "sw", "at", ERASE, *COLORS})
+
+
+def loose_place(text: str, shape=(life.H, life.W)) -> tuple[int, int] | None:
+    """A place written another way than "x,y" ("45x35", "45×35", "45 35", "45;35", "(45 35)"), but only in a comment
+    that is nothing else but pattern names, colors, "black", "at" and "random" (and punctuation or emoji): "45x35 blue",
+    "12 7 pink". Anything else (another number, any other word) and its numbers are not a place: None."""
+    t = re.sub(r"\brandom\s+5\s*[x×]\s*5\b", "random", text, flags=re.IGNORECASE)  # "random 5x5" is a size
+    found = list(_LOOSE_RE.finditer(t))
+    if len(found) != 1:
+        return None
+    m = found[0]
+    rest = t[:m.start()] + " " + t[m.end():]
+    if any(w.lower() not in _GRAMMAR_WORDS for w in re.findall(r"[^\W_]+", rest)):  # words and numbers, any script
+        return None
+    x, y = int(m.group(1)), int(m.group(2))
+    return (x, y) if _in_range(x, y, shape) else None
+
+
 def bare_pattern(comment_id: str, text: str, shape=(life.H, life.W), at: tuple[int, int] | None = None) -> Command | None:
     """The first pattern named without coordinates, placed at `at` or else the comment's spot, or None."""
     m = _BARE_RE.search(text)
@@ -221,7 +254,7 @@ def parse(comment_id: str, text: str, shape=(life.H, life.W)) -> Command:
     if valid:
         cmd = min(valid, key=lambda pc: pc[0])[1]
     else:  # no command: at the place it names, if any ("8, 56 red"), the pattern it names or its random patch
-        at = place(words, shape)
+        at = place(words, shape) or loose_place(words, shape)
         cmd = (bare_pattern(comment_id, words, shape, at) or (picked(comment_id, words, shape) if at is None else None)
                or random_patch(comment_id, text, shape, at=at))
     named = cmd.kind in ERASERS or (cmd.kind == "random" and _RANDOM_WORD_RE.search(words))

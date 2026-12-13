@@ -418,14 +418,22 @@ def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatl
     return f"{_reply_body(rec, fate, launch_time, gen_seconds, flatline, variant)}\n{reply_links(rec['gen'])}"
 
 
+def patch_words(rec: dict) -> str:
+    """A random patch as the replies tell it: 'random patch at 45,35', 'blue random patch at 45,35'
+    (its paint: the record's color, or the color word its move ends with, as render.move_text writes it)."""
+    where = rec["command"].rsplit(" ", 1)[-1]
+    color = rec.get("color") or next((c for c in commands.COLORS if rec.get("move", "").endswith(" " + c)), None)
+    return f"{color + ' ' if color else ''}random patch at {where}"
+
+
 def _reply_body(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int) -> str:
     when = _at(launch_time, rec["gen"], gen_seconds, "%a %I:%M %p ET")
     eff = rec.get("eff")
     if rec["command"].startswith("random"):
-        where = rec["command"].rsplit(" ", 1)[-1]
+        patch = patch_words(rec)
         if not rec["changed"]:
-            return f"{REPLY_MARK} Your comment became a random patch at {where}, landed {when}, but didn't change the board. {fate}"
-        return (f"{REPLY_MARK} Your comment became a random patch at {where}, landed {when}: "
+            return f"{REPLY_MARK} Your comment became a {patch}, landed {when}, but didn't change the board. {fate}"
+        return (f"{REPLY_MARK} Your comment became a {patch}, landed {when}: "
                 f"{effect_words(eff, True, flatline, gen_seconds, long=True)}. {fate}")
     if not rec["changed"]:
         nothing = "there was nothing alive there to erase" if rec.get("erase") else "didn't change the board"
@@ -461,14 +469,13 @@ def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool, compact
     'acorn 127,37 red landed: +3h'; `compact` (when a run's moves don't fit one message otherwise):
     'random patch at 90,12: +10h', 'acorn 127,37 red: +3h'. Never the message's own words."""
     if compact:
-        what = f"random patch at {r['command'].rsplit(' ', 1)[-1]}" if r["command"].startswith("random") else r["move"]
+        what = patch_words(r) if r["command"].startswith("random") else r["move"]
         return f"{what}: {effect_words(r.get('eff'), r['changed'], flatline, gen_seconds)}"
     if r["command"].startswith("random"):
-        where = r["command"].rsplit(" ", 1)[-1]
-        whose = "your message became a random patch" if addressed else "random patch"  # (not addressed: not "your")
+        whose = f"your message became a {patch_words(r)}" if addressed else patch_words(r)  # (not addressed: not "your")
         if not r["changed"]:
-            return f"{whose} at {where}, but didn't change the board"
-        return f"{whose} at {where}: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
+            return f"{whose}, but didn't change the board"
+        return f"{whose}: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"
     if not r["changed"]:
         return f"{r['move']} landed but didn't change the board"
     return f"{r['move']} landed: {effect_words(r.get('eff'), True, flatline, gen_seconds)}"

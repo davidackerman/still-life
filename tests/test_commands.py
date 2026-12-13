@@ -301,3 +301,64 @@ def test_everything_else_reads_as_before():
     assert commands.parse("c", "glider 1,2 then square 5,5").kind == "glider"  # the earliest command still wins
     assert commands.parse("c", "squared 4,4").kind == "random"  # only the word itself
     assert commands.parse("c", "square 2").kind == "random"  # like "block 2": a pattern's name with a number
+
+
+# ------------------------------------------------------------- places written other ways (Dec 12: "45x35 blue")
+FORMS = ["45x35", "45X35", "45×35", "45 35", "45  35", "(45,35)", "(45, 35)", "45, 35", "45;35", "( 45 35 )"]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_place_on_its_own_in_any_form_is_a_random_patch_there(form):
+    c = commands.parse("c4", form)
+    assert c.desc == "random 5x5 at 45,35" and c.cells == commands.random_patch("c4", form, at=(45, 35)).cells
+    assert c.color is None and not c.erase
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_a_pattern_takes_any_form_of_place(form):
+    assert commands.parse("c", f"glider {form}").desc == "glider 45,35 se"
+    assert commands.parse("c", f"acorn {form} red").desc == "acorn 45,35"
+    assert commands.parse("c", f"acorn {form} red").color == "red"
+    assert commands.parse("c", f"block at {form}").desc == "block 45,35"
+    assert commands.parse("c", f"random {form}").desc == "random 5x5 at 45,35"
+
+
+def test_with_at_and_a_direction():
+    assert commands.parse("c", "block at 45 35").desc == "block 45,35"
+    assert commands.parse("c", "glider at 45;35 ne").desc == "glider 45,35 ne"
+    assert commands.parse("c", "acorn (10, 20) red").desc == "acorn 10,20"
+    assert commands.parse("c", "random at 45 35").desc == "random 5x5 at 45,35"
+    assert commands.parse("c", "a blue square at 45x35").desc == "block 45,35"
+
+
+@pytest.mark.parametrize("text, desc, color", [
+    ("45x35 blue", "random 5x5 at 45,35", "blue"), ("blue 45,35", "random 5x5 at 45,35", "blue"),
+    ("(12,7)", "random 5x5 at 12,7", None), ("12 7 pink", "random 5x5 at 12,7", "pink"),
+    ("Blue 45;35!", "random 5x5 at 45,35", "blue"), ("45×35 🔵 cyan", "random 5x5 at 45,35", "cyan"),
+    ("45x35 glider", "glider 45,35 se", None), ("12 7 blue square", "block 12,7", "blue"),
+    ("45x35 blue in 10 min", "random 5x5 at 45,35", "blue")])
+def test_a_place_and_colors_only(text, desc, color):
+    c = commands.parse("c", text)
+    assert (c.desc, c.color) == (desc, color)
+    if desc.startswith("random"):  # the same patch "random 5x5 at 45,35" would make: this comment's bits, there
+        x, y = map(int, desc.rsplit(" ", 1)[1].split(","))
+        assert c.cells == commands.random_patch("c", text, at=(x, y)).cells
+
+
+@pytest.mark.parametrize("text", [
+    "I was born in 1990 and I'm 3 4 years old lol", "2026!", "top 10 50 cent songs", "hello 45 35",
+    "45 35 60", "meet me at 10 20 tomorrow", "my top 3 4ever", "12 7 8", "1x1x1", "45x35x2 blue", "200x300",
+    "45 35 blue is my favourite"])
+def test_numbers_in_a_sentence_stay_a_plain_message(text):
+    c = commands.parse("c8", text)  # exactly as before: its random patch at its own spot
+    plain = commands.random_patch("c8", text)
+    assert (c.desc, c.cells) == (plain.desc, plain.cells)
+
+
+def test_single_numbers_and_sizes_are_as_before():
+    assert commands.parse("c", "3").kind == commands.RACE_PICKS[2]  # a race pick
+    assert commands.parse("c", "number 4 pink").kind == commands.RACE_PICKS[3]
+    assert commands.parse("c9", "random 5x5").desc == commands.random_patch("c9", "random 5x5").desc  # a size, no spot
+    assert commands.parse("c", "random 5x5 at 46,56").desc == "random 5x5 at 46,56"
+    assert commands.parse("c", "glider 128x10").kind == "random"  # off the board: not a place, as "glider 128,10"
+    assert cells("glider 127 71") == cells("glider 127,71") == at("glider_se", 127, 71)  # wraps as before

@@ -67,6 +67,7 @@ def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, fl
         return
     r = state(world, now)
     rec = {"gen": ev["gen"], "command": ev["command"], "move": render.move_text(ev), "changed": bool(ev["changed"]),
+           **({"color": ev["color"]} if ev.get("color") else {}),
            "at": now, **({"erase": True, "killed": ev.get("killed", 0)} if ev.get("erase") else {}),
            **({"eff": {k: eff[k] for k in ("gen", "before", "after", "horizon")}} if eff else {})}
     if chat:

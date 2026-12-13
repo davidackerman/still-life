@@ -378,3 +378,17 @@ def test_effect_words():
     assert render.effect_words({**eff, "after": None}, True, 720, 120) == "2d 6h → 42d+ left"
     assert render.effect_words({**eff, "after": 1000}, True, 720, 120) == "no change to its time"
     assert render.effect_words(None, False, 720, 120) == "didn't change the board"
+
+
+def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat():
+    w = world()
+    yt = ReplyYT([player("c1", "u1", "45x35 blue")],
+                 chat=[player("chat:m1", "UCv1", "12 7 pink", video=youtube.CHAT, name="@vw1")])
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    [(_, text, _)] = yt.replies
+    assert text.startswith(f"{render.REPLY_MARK} Your comment became a blue random patch at 45,35, landed ")
+    [msg] = yt.messages
+    assert msg.startswith(f"{render.REPLY_MARK} @vw1 your message became a pink random patch at 12,7: ")
+    rec = {"command": "random 5x5 at 45,35", "move": "random 5x5 at 45,35 blue", "changed": True,
+           "eff": {"gen": 10, "before": 2000, "after": 2300, "horizon": 30000}}  # (a record from before "color")
+    assert render.chat_item(rec, 720, 120, addressed=False) == "blue random patch at 45,35: +10h"
