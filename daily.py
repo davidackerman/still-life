@@ -45,8 +45,8 @@ EXTRA_SLOTS = {"2026-11-22": (12,), "2026-11-24": (12,)}
 # A hand upload for a slot (its marker in the description) is looked for in the hours before that slot and adopted
 # as soon as it's up (adopt_early), so its comments play and its status comment goes up then, not at the slot.
 # Dec 2: the Day 25 evening Short went up at 6:36 PM and a comment at 6:51 PM waited for the 8 PM run.
-EARLY_HOURS = 4
-EARLY_EVERY_S = 600  # a look every 10 minutes: 2 quota units each, ~48 a day
+EARLY_HOURS = 12  # Dec 13: was 4; a Short posted at 1:10 PM waited till 4 PM for its comments (from 8 AM now)
+EARLY_EVERY_S = 600  # a look every 10 minutes: 2 quota units each, at most ~144 a day
 LIVE_ALERTS = False  # a GitHub issue for every Short that goes live: off for now (the owner, Nov 24)
 RECAP_HOURS = 24  # the first slot's recap; a later slot's covers the hours since the slot before it
 OUT = os.path.join("out", "daily.mp4")

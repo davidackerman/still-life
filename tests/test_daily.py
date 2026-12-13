@@ -436,6 +436,7 @@ def test_a_failed_stream_retitle_is_noted_but_opens_no_issue(d, monkeypatch):
 
 
 def test_a_hand_upload_ahead_of_its_slot_is_adopted_as_soon_as_its_up(d, monkeypatch):
+    monkeypatch.setattr(daily, "EARLY_HOURS", 4)  # (the times below assume a 4-hour window; the live one is longer)
     monkeypatch.setattr(daily, "SLOTS_ET", ONE_A_DAY[0])
     monkeypatch.setattr(daily, "NOTIFY_SLOTS", ONE_A_DAY[1])
     yt, calls, looks = DailyYT(), [], []
