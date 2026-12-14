@@ -362,3 +362,10 @@ def test_single_numbers_and_sizes_are_as_before():
     assert commands.parse("c", "random 5x5 at 46,56").desc == "random 5x5 at 46,56"
     assert commands.parse("c", "glider 128x10").kind == "random"  # off the board: not a place, as "glider 128,10"
     assert cells("glider 127 71") == cells("glider 127,71") == at("glider_se", 127, 71)  # wraps as before
+
+
+def test_chatter_is_words_with_nothing_a_move_is_made_of():
+    for t in ("thanks!", "Thank you so much", "cool 😀", "lol", ""):
+        assert commands.chatter(t), t
+    for t in ("glider pls", "45x35", "blue", "black", "square", "random", "I said 3!"):
+        assert not commands.chatter(t), t

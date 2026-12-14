@@ -225,6 +225,20 @@ def _comment(c: dict, video_channel: str | None, video: int, reply: bool):
                    name=sn.get("authorDisplayName", ""))
 
 
+def mark_answers(replies: list) -> list:
+    """The thread's replies, those posted after the bot's first own reply in it (render.REPLY_MARK) marked
+    answers_bot: a "thanks" there is conversation, not a move (admission.admit). Threads are one level deep, so
+    a reply under the bot's reply is any later reply in the thread."""
+    import dataclasses
+    import render
+
+    bot = [r.epoch for r in replies if r.by_owner and r.text.lstrip().startswith(render.REPLY_MARK)]
+    if not bot:
+        return replies
+    t0 = min(bot)
+    return [dataclasses.replace(r, answers_bot=True) if not r.by_owner and r.epoch > t0 else r for r in replies]
+
+
 def comment_from_thread(item: dict, video: int = 0):
     """admission.Comment for a commentThreads item's top-level comment."""
     return _comment(item["snippet"]["topLevelComment"], item["snippet"].get("channelId"), video, False)
@@ -437,10 +451,10 @@ class YouTube:
             total = item["snippet"].get("totalReplyCount", len(inline))
             k = keyed(self.key, "thread", item["id"])
             if total > len(inline) and (self.reply_counts.get(k) or [None])[0] != total:
-                out += self._all_replies(item, v)
+                out += mark_answers(self._all_replies(item, v))
                 self.reply_counts[k] = [total, now]
             else:
-                out += inline
+                out += mark_answers(inline)
         return out
 
     def set_title(self, title: str, grid_text: str = "", headroom: int = 0) -> None:

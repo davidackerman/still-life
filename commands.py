@@ -127,6 +127,12 @@ class Command:
     erase: bool = False  # "black": the cells under it die instead of coming alive
 
 
+def chatter(text: str) -> bool:
+    """Words with nothing a move is made of: no pattern name, no number, no color, no "black" ("thanks!",
+    "cool"). Anything still plays as a top-level comment; only a reply to the bot's own reply is held to this."""
+    return not (_ANY_NAME_RE.search(text) or re.search(r"[0-9]", text) or _COLOR_RE.search(text) or _ERASE_RE.search(text))
+
+
 def _in_range(x: int, y: int, shape) -> bool:
     h, w = shape
     return 0 <= x < w and 0 <= y < h

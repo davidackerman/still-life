@@ -173,3 +173,16 @@ def test_a_scheduled_move_waits_for_its_time_and_each_person_can_schedule_ten():
     c = admit(s, many, T0 + 120, KEY, launch_time=T0)
     assert c["accepted"] == 9 and c["rejected"] == {"too_many_scheduled": 3}  # ten at a time
     assert admit(s, [C("now", "u1", 1, "block 1,1")], T0 + 120, KEY, launch_time=T0)["accepted"] == 1  # (now: fine)
+
+
+def test_a_thanks_under_the_bots_reply_is_conversation_not_a_move():
+    """Dec 13: a "thanks" under the bot's reply landed as a random patch, and the bot replied to it again."""
+    import dataclasses
+    s = Admission()
+    thanks = dataclasses.replace(C("t1.r2", "u1", 10, "thanks!"), reply=True, answers_bot=True)
+    move = dataclasses.replace(C("t1.r3", "u2", 11, "glider 3,4 pink"), reply=True, answers_bot=True)
+    top = C("t9", "u3", 12, "thanks!")  # a top-level comment still plays, whatever it says
+    plain_reply = dataclasses.replace(C("t8.r1", "u4", 13, "cool"), reply=True)  # a reply to a person: still plays
+    c = run(s, [thanks, move, top, plain_reply], cooldown_s=0)
+    assert c["rejected"] == {"chat_reply": 1}
+    assert sorted(queued(s)) == sorted([k("t1.r3"), k("t9"), k("t8.r1")])

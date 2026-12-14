@@ -56,6 +56,7 @@ class Comment:
     by_owner: bool = False  # posted by the channel that owns the video
     reply: bool = False  # a reply under another comment (plays exactly like a top-level one)
     video: int = 0  # which of the configured videos: 0 = the main one, 1+ = extras (e.g. a Short)
+    answers_bot: bool = False  # a reply posted after the bot's own reply in its thread (youtube.mark_answers)
     name: str = ""  # display name, for the leaderboard in the status comments: in memory only, never stored
 
     @property
@@ -136,6 +137,8 @@ def admit(state: Admission, new_comments: list[Comment], now: float, key: bytes,
             reason = "universe_dead"
         elif cooldown and last is not None and abs(c.epoch - last) < cooldown:  # also late arrivals
             reason = "author_rate_limit"
+        elif c.reply and c.answers_bot and commands.chatter(c.text):  # Dec 13: "thanks" under the bot's reply
+            reason = "chat_reply"  # is conversation, not a move (it landed as a patch, and the bot replied again)
         cmd = commands.parse(c.id, c.text, shape)
         own = gen_of(c.epoch + cmd.delay_s)  # the generation it was posted in, or scheduled for
         land = own  # ...or the next one with room for this person

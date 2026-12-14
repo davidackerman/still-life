@@ -411,3 +411,16 @@ def test_the_writes_stop_where_the_rest_of_the_days_reads_still_fit():
         q.spend(5 + 4, critical=True)
     morning = youtube.Quota({}, dt.datetime(2026, 11, 12, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp())
     assert morning.write_limit() < q.write_limit()  # more of the day's reads still to come
+
+
+def test_replies_after_the_bots_own_reply_are_marked_as_answers():
+    from admission import Comment
+    import render
+    r = lambda cid, minute, text, owner=False: Comment(cid, "o" if owner else "u", f"2026-12-13T20:{minute:02d}:00Z", text,
+                                                       by_owner=owner, reply=True)  # noqa: E731
+    before = r("t.1", 10, "me too")
+    bot = r("t.2", 20, render.REPLY_MARK + " Your comment became a random patch", owner=True)
+    after = r("t.3", 30, "thanks")
+    marked = youtube.mark_answers([before, bot, after])
+    assert [c.answers_bot for c in marked] == [False, False, True]
+    assert youtube.mark_answers([before, after]) == [before, after]  # no bot reply in the thread: nothing marked
