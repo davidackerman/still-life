@@ -54,6 +54,7 @@ Each change is also flagged ✨ on the [live page](https://davidackerman.github.
 - **Thu Nov 12, 3:06 PM:** schedule a move: add a time, like `rpent 40,30 in 1h`
 - **Mon Nov 16, 11:29 AM:** the future: at :15 and :45 the stream plays how it dies if nobody comments
 - **Mon Nov 16, 3:26 PM:** black erases: `glider 40,20 black` kills the living cells under that shape (one eraser per person every 2 minutes)
+- **Tue Dec 15, 6:20 PM:** the move lab: the [live page](https://davidackerman.github.io/still-life/) tests a move before you post it (what it does to the time left), or finds a hero move and a villain move for you
 
 ## How it lives and dies
 

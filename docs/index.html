@@ -51,6 +51,22 @@
     <span id="sync"></span>
   </div>
   <p id="forecast" class="forecast"></p>
+  <div id="lab" class="lab" aria-label="Try a move">
+    <h2 class="labtitle">Try a move before you type it</h2>
+    <p class="labhint">Pick a pattern, tap a spot on the board (or type it), and see what it would do to the time left.
+      Then type it in the live chat or a comment to play it for real.</p>
+    <div class="labrow">
+      <select id="labpat" aria-label="Pattern"></select>
+      <label>x <input id="labx" type="number" min="0" max="127" value="40" inputmode="numeric"></label>
+      <label>y <input id="laby" type="number" min="0" max="71" value="20" inputmode="numeric"></label>
+      <button id="labtest" class="labbtn">Test it</button>
+      <button id="labbest" class="labbtn">Find a hero move and a villain move</button>
+    </div>
+    <p id="labout" class="labout" aria-live="polite"></p>
+    <div id="labfound" class="labfound"></div>
+    <p class="labnote">A test assumes your move lands right now and nobody else moves first. A move lands at the
+      generation you post it, and the board moves on every 2 minutes, so post soon after you test.</p>
+  </div>
   <p id="goal" class="goal" hidden></p>
   <p id="cta" hidden><a id="video" class="button" href="#">Comment on the video to change it</a></p>
   <p id="checked" class="checked"></p>
@@ -96,6 +112,23 @@
 </div>
 </main>
 
+<style>
+  .lab { margin: 18px 0 8px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 12px; }
+  .labtitle { font-size: 1.15em; margin: 0 0 6px; }
+  .labhint, .labnote { margin: 4px 0; color: var(--muted); font-size: .92em; }
+  .labrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .labrow input { width: 4.2em; }
+  .labbtn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule); background: var(--code); color: var(--fg); cursor: pointer; font: inherit; }
+  .labbtn:disabled { opacity: .55; cursor: progress; }
+  .labrow select, .labrow input { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); }
+  .labout { font-size: 1.05em; min-height: 1.4em; }
+  .labfound { display: grid; gap: 6px; }
+  .labitem { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .labitem code { font-size: 1.02em; background: var(--code); padding: 2px 6px; border-radius: 5px; }
+  .labgood { color: var(--accent); font-weight: 600; }
+  .labbad { color: #d0453a; font-weight: 600; }
+  .labmark { position: absolute; pointer-events: none; border: 2px solid #ff4fa3; border-radius: 3px; box-shadow: 0 0 0 2px rgba(0,0,0,.35); }
+</style>
 <script src="stats.js"></script>
 <script src="life.js"></script>
 <script src="history.js"></script>
@@ -1474,6 +1507,152 @@ const START = new URLSearchParams(location.search).get("gen");  // ?gen=1234 ope
 load().then(() => (START !== null ? jump(+START) : render()));
 setInterval(() => { if (!playing) render(); }, 1000);
 setInterval(() => load().then(renderMarks), POLL_MS);
+
+// ---------------------------------------------------------------- the move lab: try a move before you type it
+// The same patterns and placement as the bot (life.PATTERNS, life.place: top-left at x,y, wrapped), dropped on the
+// board as it is right now, then run forward until it repeats, as the bot's forecast does (universe.forecast_stuck:
+// a move resets the states it looks back over, so the test starts from the board with the move in it).
+const LAB_PATTERNS = {
+  rpent: [[1, 0], [2, 0], [0, 1], [1, 1], [1, 2]], acorn: [[1, 0], [3, 1], [0, 2], [1, 2], [4, 2], [5, 2], [6, 2]],
+  glider_se: [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]], glider_sw: [[1, 0], [0, 1], [0, 2], [1, 2], [2, 2]],
+  glider_ne: [[0, 0], [1, 0], [2, 0], [2, 1], [1, 2]], glider_nw: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 2]],
+  block: [[0, 0], [1, 0], [0, 1], [1, 1]], blinker: [[0, 0], [1, 0], [2, 0]],
+};
+const LAB_NAMES = [["rpent", "rpent"], ["acorn", "acorn"], ["glider_se", "glider se"], ["glider_sw", "glider sw"],
+  ["glider_ne", "glider ne"], ["glider_nw", "glider nw"], ["block", "block"], ["blinker", "blinker"]];
+for (const [v, t] of LAB_NAMES) { const o = document.createElement("option"); o.value = v; o.textContent = t; $("labpat").appendChild(o); }
+const labCmd = (pat, x, y) => (pat.startsWith("glider_") ? `glider ${x},${y} ${pat.slice(7)}` : `${pat} ${x},${y}`);
+let labBase = null, labBusy = false;
+const labMark = document.createElement("div");
+labMark.className = "labmark"; labMark.hidden = true;
+canvas.parentElement.appendChild(labMark);
+function labShowMark(pat, x, y) {                          // outline where the pattern lands (not in full screen or 3D)
+  if (!S || FS.on || LOOK3D || !canvas.offsetWidth) { labMark.hidden = true; return; }
+  const c = LAB_PATTERNS[pat], pw = Math.max(...c.map((d) => d[0])) + 1, ph = Math.max(...c.map((d) => d[1])) + 1;
+  const sx = canvas.offsetWidth / S.w, sy = canvas.offsetHeight / S.h;
+  Object.assign(labMark.style, { left: `${canvas.offsetLeft + (x - 0.5) * sx}px`, top: `${canvas.offsetTop + (y - 0.5) * sy}px`,
+    width: `${(pw + 1) * sx}px`, height: `${(ph + 1) * sy}px` });
+  labMark.hidden = false;
+}
+let labShownGen = null;
+setInterval(() => {                                         // the board moves every 2 minutes: say when a result is old
+  if (labShownGen == null || labBusy || !S) return;
+  if (liveGen() !== labShownGen) {
+    labShownGen = null;
+    const p = document.createElement("p"); p.className = "labnote labstale";
+    p.textContent = "The board has moved on since then (a generation every 2 minutes), so this may have changed: test again before you post it.";
+    $("labfound").appendChild(p);
+  }
+}, 2000);
+function labSetBusy(on) { labBusy = on; $("labtest").disabled = on; $("labbest").disabled = on; }
+function labNotAlive() {
+  $("labfound").replaceChildren();
+  $("labout").textContent = S.phase === "DIED" ? "This universe has died." : S.phase === "FLATLINING"
+    ? "It's stuck in a loop right now: almost any move breaks it. The lab is back once it's alive again."
+    : "A comment just broke the loop; the lab is back once it's alive again.";
+}
+
+async function labRun(pat, x, y, gen, grid, horizon) {
+  const g2 = grid.slice();
+  for (const [dx, dy] of LAB_PATTERNS[pat]) g2[((y + dy) % S.h) * S.w + ((x + dx) % S.w)] = 1;
+  return LifeCore.findRepeat(g2, S.h, S.w, gen, horizon);
+}
+async function labBaseline(gen, grid) {
+  if (!labBase || labBase.gen !== gen) labBase = { gen, stuck: await LifeCore.findRepeat(grid, S.h, S.w, gen, FORECAST_GENS) };
+  return labBase.stuck;
+}
+function labWhen(stuck) { return stuck == null ? null : fmtTime(genTime(stuck + S.flatGens)); }
+function labCopyBtn(cmd, codeEl) {
+  const b = document.createElement("button");
+  b.className = "labbtn"; b.textContent = "Copy";
+  b.addEventListener("click", () => {
+    const say = (t) => { b.textContent = t; setTimeout(() => { b.textContent = "Copy"; }, 1500); };
+    const select = () => { const r = document.createRange(); r.selectNodeContents(codeEl); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); say("Selected"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cmd).then(() => say("Copied ✓"), select); else select();
+    Stats.track("labcopy");
+  });
+  return b;
+}
+function labLine(cmd, dh, stuck) {
+  const el = document.createElement("div");
+  el.className = "labitem";
+  const c = document.createElement("code"); c.textContent = cmd;
+  const t = document.createElement("span");
+  if (stuck == null) { t.className = "labgood"; t.textContent = `no loop for at least ${Math.round(FORECAST_GENS * S.genSec / 86400)} days 🦸 hero`; }
+  else if (Math.abs(dh) < 0.5) t.textContent = "about no change";
+  else { t.className = dh > 0 ? "labgood" : "labbad";
+         t.textContent = `${dh > 0 ? "+" : "−"}${fmtSpan(Math.abs(dh) * 3600)} → dies ${labWhen(stuck)} ${dh > 0 ? "🦸 hero" : "😈 villain"}`; }
+  el.append(c, t, labCopyBtn(cmd, c));
+  return el;
+}
+$("labtest").addEventListener("click", async () => {
+  if (!S || labBusy) return;
+  if (S.phase !== "ALIVE") { labNotAlive(); return; }
+  const pat = $("labpat").value, x = Math.max(0, Math.min(S.w - 1, +$("labx").value | 0)), y = Math.max(0, Math.min(S.h - 1, +$("laby").value | 0));
+  $("labx").value = x; $("laby").value = y;
+  labShowMark(pat, x, y);
+  labSetBusy(true);
+  $("labout").textContent = "Testing…";
+  const gen = liveGen(), grid = gridAt(gen);
+  const base = await labBaseline(gen, grid);
+  const stuck = await labRun(pat, x, y, gen, grid, FORECAST_GENS);
+  const dh = stuck == null || base == null ? 0 : (stuck - base) * S.genSec / 3600;
+  $("labout").textContent = base == null ? "" : `Now, if nobody comments, it dies ${labWhen(base)}. Your move:`;
+  $("labfound").replaceChildren(labLine(labCmd(pat, x, y), dh, stuck));
+  labShownGen = gen;
+  labSetBusy(false);
+  Stats.track("labtest");
+});
+$("labbest").addEventListener("click", async () => {
+  if (!S || labBusy) return;
+  if (S.phase !== "ALIVE") { labNotAlive(); return; }
+  labSetBusy(true);
+  labMark.hidden = true;
+  const gen = liveGen(), grid = gridAt(gen);
+  $("labout").textContent = "Searching…";
+  const base = await labBaseline(gen, grid);
+  if (base == null) { $("labout").textContent = "It isn't heading for a loop for weeks: there's no villain move to find right now."; labSetBusy(false); return; }
+  let seed = gen * 2654435761 >>> 0;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const live = [];
+  for (let i = 0; i < grid.length; i++) if (grid[i]) live.push(i);
+  const tries = [];
+  for (let k = 0; k < 10 && live.length; k++) {
+    const i = live[Math.floor(rnd() * live.length)];
+    const x = ((i % S.w) + Math.floor(rnd() * 9) - 4 + S.w) % S.w, y = (Math.floor(i / S.w) + Math.floor(rnd() * 9) - 4 + S.h) % S.h;
+    for (const pat of ["rpent", "acorn", "glider_se"]) tries.push([pat, x, y]);
+  }
+  const horizon = (base - gen) + 3600;                  // (looks at most ~5 days past today's loop)
+  const found = [];
+  for (let j = 0; j < tries.length; j++) {
+    $("labout").textContent = `Searching… ${j + 1} of ${tries.length}`;
+    const [pat, x, y] = tries[j];
+    const stuck = await labRun(pat, x, y, gen, grid, horizon);
+    found.push({ cmd: labCmd(pat, x, y), at: [pat, x, y], stuck, dh: ((stuck == null ? gen + horizon : stuck) - base) * S.genSec / 3600 });
+  }
+  found.sort((a, b) => b.dh - a.dh);
+  const best = found[0], worst = found[found.length - 1];
+  if (best.stuck == null) {                                 // past the search's horizon: how long it really buys
+    $("labout").textContent = "Checking the best one…";
+    const [pat, x, y] = best.at;
+    best.stuck = await labRun(pat, x, y, gen, grid, FORECAST_GENS);
+    if (best.stuck != null) best.dh = (best.stuck - base) * S.genSec / 3600;
+  }
+  $("labout").textContent = `Now, if nobody comments, it dies ${labWhen(base)}. Of ${found.length} moves tried near the action:`;
+  const out = [labLine(best.cmd, best.dh, best.stuck)];
+  if (worst.dh < -0.5) out.push(labLine(worst.cmd, worst.dh, worst.stuck));
+  $("labfound").replaceChildren(...out);
+  labShownGen = gen;
+  labSetBusy(false);
+  Stats.track("labbest");
+});
+canvas.addEventListener("click", (e) => {                 // tap the board: that spot
+  if (!S || LOOK3D) return;
+  const r = canvas.getBoundingClientRect();
+  $("labx").value = Math.max(0, Math.min(S.w - 1, Math.floor((e.clientX - r.left) / r.width * S.w)));
+  $("laby").value = Math.max(0, Math.min(S.h - 1, Math.floor((e.clientY - r.top) / r.height * S.h)));
+  $("labtest").click();
+});
 </script>
 </body>
 </html>
