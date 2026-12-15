@@ -178,6 +178,36 @@ def test_the_screen_rewinds_then_goes_live_again(state_dir):
     assert screen.rewind is None  # one rewind per slot
 
 
+def test_a_checkout_whose_state_wont_load_is_reset_to_github_and_streams(state_dir, tmp_path):
+    """2026-12-14: a cut-short pull left history.bin ahead of state.json; every restart then failed loading it, for
+    hours, before the puller could fetch a fix. Now the start resets the checkout to GitHub's latest and goes on."""
+    import subprocess
+
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    origin, work = tmp_path / "origin.git", tmp_path / "work"
+    git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
+    git("clone", "-q", str(origin), str(work), cwd=tmp_path)
+    shutil.copytree(state_dir, work / "state", ignore=shutil.ignore_patterns("origin.git", "work"))
+    git("add", "-A", cwd=work)
+    git("commit", "-qm", "state", cwd=work)
+    git("push", "-q", "origin", "HEAD:main", cwd=work)
+    good = stream.load(str(work / "state")).u.generation
+    with open(work / "state" / "history.bin", "ab") as f:  # the half-pulled checkout: history.bin runs ahead
+        f.write(bytes(32) * 5)
+    (work / ".git" / "index.lock").write_text("")
+    os.utime(work / ".git" / "index.lock", (0, 0))  # (left by a git killed long ago)
+    with pytest.raises(ValueError, match="runs past"):
+        stream.load(str(work / "state"))
+    with pytest.raises(ValueError):  # without pulls (a local preview) it leaves git alone
+        stream.load_or_repair(str(work), str(work / "state"), pull=False)
+    snap = stream.load_or_repair(str(work), str(work / "state"), pull=True, wait_s=0)
+    assert snap.u.generation == good
+    assert git("status", "--porcelain", "--untracked-files=no", cwd=work) == ""
+    assert not (work / ".git" / "index.lock").exists()
+
+
 def test_the_puller_only_pulls_when_github_has_a_new_commit(tmp_path):
     import subprocess
 

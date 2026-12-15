@@ -16,7 +16,9 @@ anywhere.
 
 When a pull brings new code it exits, so the service restarts on the new
 version (systemd Restart=always). If ffmpeg's connection drops it exits too,
-for the same restart, and so it does if no frame has gone out for 15 s.
+for the same restart, and so it does if no frame has gone out for 15 s. If the
+checkout's state won't load, or pulls keep failing, it resets the checkout to
+GitHub's latest commit (it is a deploy clone: nothing of its own to keep).
 """
 
 from __future__ import annotations
@@ -2394,10 +2396,52 @@ class Screen:
         d.text((px1, py1 + 6), "now", font=f, fill=MUTED, anchor="rt")
 
 
+# ---------------------------------------------------------------- the checkout
+def repair_checkout(repo: str) -> bool:
+    """Bring the checkout back to GitHub's latest commit, exactly: fetch, then reset --hard (a deploy clone, nothing of
+    its own to keep), after removing a lock a killed git left behind. For a checkout a cut-short pull left half
+    updated: on 2026-12-14 history.bin got ahead of state.json, and every restart failed loading it for 4.5 hours,
+    never getting as far as the pull that would have fixed it. True if it worked."""
+    lock = os.path.join(repo, ".git", "index.lock")
+    try:
+        if time.time() - os.path.getmtime(lock) > 60:  # (a live git holds it for seconds)
+            os.remove(lock)
+            log("removed a stale .git/index.lock")
+    except OSError:
+        pass
+    for cmd in (["fetch", "-q", "origin", "HEAD"], ["reset", "-q", "--hard", "FETCH_HEAD"]):
+        try:
+            r = subprocess.run(["git", "-C", repo, *cmd], capture_output=True, text=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            log(f"git {cmd[0]} timed out")
+            return False
+        if r.returncode:
+            log(f"git {cmd[0]} failed: {r.stderr.strip()[:300]}")
+            return False
+    log("checkout reset to GitHub's latest commit")
+    return True
+
+
+def load_or_repair(repo: str, state_dir: str, pull: bool, tries: int = 3, wait_s: float = 20.0) -> Snapshot:
+    """load(); but if the checkout's state won't load, reset the checkout to GitHub's latest and try again (a few
+    times, then fail: the service starts it again in 10 s). Without pulls (a local preview) it never touches git."""
+    for k in range(tries):
+        try:
+            return load(state_dir)
+        except Exception as e:  # noqa: BLE001 - whatever it is, the cure is the same: GitHub's exact files
+            if not pull or k == tries - 1:
+                raise
+            log(f"the state won't load ({e!r}): resetting the checkout to GitHub's latest")
+            if not repair_checkout(repo):
+                time.sleep(wait_s)
+    raise AssertionError("unreachable")
+
+
 # ---------------------------------------------------------------- the loop
 class Puller(threading.Thread):
     """Every PULL_S: if GitHub has a new commit, git pull, then load the state if
-    the log grew. Notices new code."""
+    the log grew. Notices new code. Pulls failing twice running, or the state failing
+    to load three times running, reset the checkout to GitHub's latest (repair_checkout)."""
 
     def __init__(self, repo: str, state_dir: str, seq: int, pull: bool, code: tuple = CODE):
         super().__init__(daemon=True)
@@ -2407,6 +2451,7 @@ class Puller(threading.Thread):
         self.restart = False
         self.lock = threading.Lock()
         self.code = self._code()
+        self.pull_fails = self.load_fails = 0
 
     def _code(self) -> str | None:
         if not self.pull:
@@ -2432,11 +2477,18 @@ class Puller(threading.Thread):
             if self.pull:
                 if self._unchanged():
                     continue
-                r = subprocess.run(["git", "-C", self.repo, "pull", "--ff-only", "-q"], capture_output=True,
-                                   text=True, timeout=120)
-                if r.returncode:
-                    log(f"git pull failed: {r.stderr.strip()[:300]}")
-                    continue
+                try:
+                    r = subprocess.run(["git", "-C", self.repo, "pull", "--ff-only", "-q"], capture_output=True,
+                                       text=True, timeout=120)
+                    err = r.stderr if r.returncode else None
+                except subprocess.TimeoutExpired:  # (git was killed mid-pull: the checkout may be half updated)
+                    err = "timed out"
+                if err is not None:
+                    self.pull_fails += 1
+                    log(f"git pull failed ({self.pull_fails} running): {err.strip()[:300]}")
+                    if self.pull_fails < 2 or not repair_checkout(self.repo):
+                        continue
+                self.pull_fails = 0
                 if self._code() != self.code:
                     log("new code: restarting")
                     self.restart = True
@@ -2449,8 +2501,12 @@ class Puller(threading.Thread):
                     with self.lock:
                         self.pending, self.seq = snap, seq
                     log(f"state: gen {snap.u.generation} {snap.u.phase}, {len(snap.new)} new move(s)")
-            except Exception as e:  # noqa: BLE001 - a half-pulled file: try again next minute
-                log(f"load failed: {e!r}")
+                self.load_fails = 0
+            except Exception as e:  # noqa: BLE001 - a half-pulled file: try again next time; then start over
+                self.load_fails += 1
+                log(f"load failed ({self.load_fails} running): {e!r}")
+                if self.pull and self.load_fails >= 3 and repair_checkout(self.repo):
+                    self.load_fails = 0
 
     def take(self) -> Snapshot | None:
         with self.lock:
@@ -2484,7 +2540,7 @@ def stream(repo: str, out: str, secret: str | None, seconds: float | None, pull:
            sound: bool = True, rewinds: bool = True, tall: bool = False) -> int:
     """`tall`: the vertical version (vertical.py), for YouTube's Dual stream, as its own process."""
     state_dir = os.path.join(repo, "state")
-    snap = load(state_dir)
+    snap = load_or_repair(repo, state_dir, pull)
     screen = Screen(snap)
     draw, size, code = screen.compose, (SW, SH), CODE
     if tall:
