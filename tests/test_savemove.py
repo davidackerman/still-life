@@ -119,7 +119,7 @@ def test_the_status_comment_suggests_the_tested_move_and_searches_only_when_writ
     assert len(calls) == 1 and w.save_move["move"]
     assert f"👉 Paste this to give it more time: {w.save_move['move']} (adds " in text
     assert "if it lands within the hour and nobody else comments; tested " in text
-    assert "Try one:" not in text and text.rstrip().splitlines()[-1].startswith("Rewind every move")
+    assert "Try one:" not in text and text.rstrip().splitlines()[-1].startswith("Test a move before you post it, or rewind every move")
     for t in range(360, 3000, 300):  # nothing to write: no search
         engine.tick(w, t0 + t, yt, flags={"save_move"})
     assert len(calls) == 1 and len(yt.updates) == 1

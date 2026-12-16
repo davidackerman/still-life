@@ -407,8 +407,9 @@ REPLY_TEMPLATES = ("{mark} {move} landed {when}: {effect}. {fate}",
 
 def reply_links(gen: int) -> str:
     """Where to see a move: the 24/7 live stream, and the live page opened at the move's own generation
-    (docs/index.html reads ?gen=N), so its author can replay the moment it landed."""
-    return f"Watch it live: {STREAM_URL} · Replay your move: {LIVE_ADDRESS}/?gen={gen}"
+    (docs/index.html reads ?gen=N), so its author can replay the moment it landed, and test a next move
+    in its move lab (which always tests on the board as it is now)."""
+    return f"Watch it live: {STREAM_URL} · Replay your move, or test your next one: {LIVE_ADDRESS}/?gen={gen}"
 
 
 def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int = 0) -> str:
@@ -770,5 +771,6 @@ def pinned_text(status: str, recent: list[str], suggest: str | None = None, link
             lines += board + [""]
         lines += log + [""] + ([act] if act else [])
     lines.append(f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}")
-    lines.append(f"Rewind every move: {LIVE_ADDRESS}" if link else "Rewind every move: the address is at the end of the video.")
+    lines.append(f"Test a move before you post it, or rewind every move: {LIVE_ADDRESS}" if link
+                 else "Rewind every move: the address is at the end of the video.")
     return "\n".join(lines)

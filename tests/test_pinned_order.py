@@ -29,7 +29,7 @@ def test_the_deadline_then_what_to_type_then_the_move_log():
     assert lines[0].startswith("🔴 FLATLINING") and lines[1].startswith("👉 Paste this to give it more time: ")
     assert lines[2] == "" and lines[3].startswith("Latest moves · 123,456 comments so far")
     assert lines.index(render.INTRO_MAIN) > max(i for i, ln in enumerate(lines) if ln.startswith(("•", "🌱", "⏳")))
-    assert lines[-2].startswith("📺 Watch it live") and lines[-1].startswith("Rewind every move")
+    assert lines[-2].startswith("📺 Watch it live") and lines[-1].startswith("Test a move before you post it, or rewind every move")
     plain = render.pinned_text("🟢 ALIVE", [], "rpent 28,6 orange", act_first=True).splitlines()
     assert plain[1] == "Try one: rpent 28,6 orange (a quiet corner right now) · or just say anything"
 

@@ -78,7 +78,7 @@ def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did():
     assert " → " in text and "left)" in text  # its effect: before → after
     assert "If nobody else comments, it now dies " in text
     # where to see it: the live stream, and the live page opened at the generation the move landed in
-    assert text.endswith(f"\nWatch it live: {render.STREAM_URL} · Replay your move: {render.LIVE_ADDRESS}/?gen=0")
+    assert text.endswith(f"\nWatch it live: {render.STREAM_URL} · Replay your move, or test your next one: {render.LIVE_ADDRESS}/?gen=0")
     engine.tick(w, LAUNCH + 900, yt, flags=ON)
     engine.tick(w, LAUNCH + 1200, yt, flags=ON)
     assert len(yt.replies) == 1  # never twice
@@ -99,7 +99,7 @@ def test_a_move_that_changed_nothing_says_so():
     text = render.reply_text(rec, "If nobody else comments, it now dies Wed 9:40 PM ET.", LAUNCH, 120, 720)
     assert text == (f"{render.REPLY_MARK} block 1,1 landed Fri 4:00 AM ET, but didn't change the board. "
                     "If nobody else comments, it now dies Wed 9:40 PM ET.\n"
-                    f"Watch it live: {render.STREAM_URL} · Replay your move: {render.LIVE_ADDRESS}/?gen=30")
+                    f"Watch it live: {render.STREAM_URL} · Replay your move, or test your next one: {render.LIVE_ADDRESS}/?gen=30")
     eraser = {**rec, "command": "block 1,1", "move": "block 1,1 black", "erase": True, "killed": 0}
     assert "nothing alive there to erase" in render.reply_text(eraser, "", LAUNCH, 120, 720)
 
