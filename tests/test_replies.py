@@ -427,6 +427,15 @@ def test_help_lands_nothing_and_is_answered_with_a_move_just_tested(monkeypatch)
     assert "Ugx-help" not in state and "UC-asker" not in state  # keyed ids only
 
 
+def test_messages_that_only_mention_help_or_end_in_a_question_mark_still_play():
+    texts = ["I'll help save it!", "help this world live", "is it dead?", "glider?"]
+    w, yt = world(), ReplyYT([player(f"c{i}", f"u{i}", t, LAUNCH + 60 + i) for i, t in enumerate(texts)])
+    ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    moves = [e["command"] for e in ev if e["type"] == "injection"]
+    assert len(moves) == 4 and sum(m.startswith("random 5x5 at ") for m in moves) == 3 and "asked" not in str(ev)
+    assert any(m.startswith("glider ") for m in moves)  # "glider?": a glider at the comment's spot
+
+
 def test_help_with_a_move_in_it_is_that_move():
     w, yt = world(), ReplyYT([player("c1", "u1", "help glider 40,20")])
     ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
@@ -437,7 +446,10 @@ def test_help_with_a_move_in_it_is_that_move():
     ("help", True), ("Help!", True), ("?", True), ("best move?", True), ("what's the best move?", True),
     ("What should I comment", True), ("any ideas?", True), ("how do I play?", True), ("hint 💡", True),
     ("help glider", False), ("what should I type, 40,20?", False), ("help red", False), ("helpful", False),
-    ("I alone will save this planet", False), ("hello", False), ("what is this", False), ("glider", False)])
+    ("I alone will save this planet", False), ("hello", False), ("what is this", False), ("glider", False),
+    # only a message that is nothing but the question: containing "help" or ending in "?" is not enough
+    ("I'll help save it!", False), ("help this world live", False), ("is it dead?", False), ("glider?", False),
+    ("help 12 7", False), ("best move: acorn", False), ("?? 40,20", False)])
 def test_what_counts_as_asking(text, ask):
     import commands
     assert commands.asks(text) is ask
