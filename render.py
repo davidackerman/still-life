@@ -419,6 +419,16 @@ def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatl
     return f"{_reply_body(rec, fate, launch_time, gen_seconds, flatline, variant)}\n{reply_links(rec['gen'])}"
 
 
+def ask_reply(fate: str, paste: str | None) -> str:
+    """The answer under a comment that asked what to play ("help", commands.asks): the move just tested to give it
+    the most time (savemove.line), or, when nothing tried was sure to, that any move is a gamble. Then where to
+    test one first."""
+    if paste:
+        return f"{REPLY_MARK} {fate} {paste}: {LIVE_ADDRESS}".replace("  ", " ")
+    return (f"{REPLY_MARK} {fate} Nothing I tried just now is sure to give it more time, so any move is a gamble: "
+            f"say anything, or test a move first on the live page: {LIVE_ADDRESS}").replace("  ", " ")
+
+
 def patch_words(rec: dict) -> str:
     """A random patch as the replies tell it: 'random patch at 45,35', 'blue random patch at 45,35'
     (its paint: the record's color, or the color word its move ends with, as render.move_text writes it)."""

@@ -31,6 +31,7 @@ REPLY_KEEP_FOR_NEW = 4  # of those, the last few only for people who never playe
 REPLY_PER_AUTHOR = 2  # replies a day to any one person (keyed)
 REPLY_PER_RUN = 3
 REPLY_PENDING_S = 6 * 3600  # a move not replied to by then is let go (its news is old)
+ASK_PENDING_S = 2 * 3600  # a "help" not answered by then is let go
 REPLY_HEADROOM = 300  # replies and summaries stop this far under the write limit (youtube.Quota.spend)
 CHAT_SUMMARY_MAX = 30  # live-chat messages a day (12, ten minutes apart and kept between runs, until 2026-12-12)
 CHAT_SUMMARY_PER_RUN = 2  # a run's summary may take two messages when one is too long; past that "and N more"
@@ -54,6 +55,7 @@ def state(world, now: float) -> dict:
     r.pop("chat_at", None)
     r["mentioned"] = {a: t for a, t in (r.get("mentioned") or {}).items() if now - t < MENTION_KEEP_S}
     r["pending"] = [p for p in r["pending"] if now - p["at"] < REPLY_PENDING_S and p["comment"] not in r["done"]]
+    r["asks"] = [a for a in r.get("asks") or [] if now - a["at"] < ASK_PENDING_S and a["comment"] not in r["done"]]
     r["done"] = {k: t for k, t in r["done"].items() if now - t < admission.RETENTION_S}
     return r
 
@@ -75,6 +77,34 @@ def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, fl
             chat_out.append({**rec, "comment": q["comment"], "author": q["author"]})
     elif q["comment"] not in r["done"]:
         r["pending"].append({**rec, "comment": q["comment"], "author": q["author"], "first": first})
+
+
+def note_asks(world, asked: list[dict], now: float, flags) -> list[dict]:
+    """Keep this run's comments that asked for a move ("help": admission's counts["asks"], keyed ids only) for an
+    answer this run or a later one. The live chat's are returned instead, to answer this run (handles: in memory)."""
+    if not asked:
+        return []
+    r = state(world, now)
+    chat = []
+    for a in asked:
+        if a["chat"]:
+            if "reply_chat" in flags:
+                chat.append(a)
+        elif "reply_comments" in flags and a["comment"] not in r["done"]:
+            r["asks"].append({"comment": a["comment"], "author": a["author"], "at": now})
+    return chat
+
+
+def _tested(world, now: float) -> dict | None:
+    """The move to suggest: the status comments' search if it's for this board and recent (savemove.fresh), else a
+    new one (one a run at most: it's then fresh for the rest of the run)."""
+    import savemove
+    u = world.universe
+    if u.phase == "DIED":
+        return None
+    if not savemove.fresh(world.save_move, u, now):
+        world.save_move = savemove.search(u, world.forecast, now)
+    return world.save_move
 
 
 def _gain(rec: dict) -> int:
@@ -108,9 +138,10 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
     if not hasattr(yt, "reply_to_comment"):
         return 0
     r = state(world, now)
-    if not r["pending"]:
+    if not r["pending"] and not r["asks"]:
         return 0
     found = {admission.keyed(key, "comment", c.id): c for c in comments if c.video >= 0}
+    posted = _answer_asks(world, yt, r, found, now, events, key)
     mine = [p for p in r["pending"] if p["comment"] in found and found[p["comment"]].by_owner]
     for p in mine:  # the channel's own moves: no reply (and none later)
         r["done"][p["comment"]] = now
@@ -119,7 +150,6 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
     import engine
     fate = render.fate_line(world.universe, world.forecast, world.launch_time, world.gen_seconds,
                             engine.FORECAST_GENS)
-    posted = 0
     for p in ready:
         if posted >= REPLY_PER_RUN or r["comments"] >= REPLY_MAX:
             break
@@ -146,6 +176,80 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
                            "first": p["first"]})
     r["pending"] = [p for p in r["pending"] if p["comment"] not in r["done"]]
     return posted
+
+
+def _answer_asks(world, yt, r: dict, found: dict, now: float, events: list[dict], key: bytes) -> int:
+    """Answer the comments that asked for a move (note_asks) before any other reply, within the same caps: the
+    move just tested (render.ask_reply). Returns replies posted."""
+    asks = [a for a in r["asks"] if a["comment"] in found and a["comment"] not in r["done"]]
+    for a in [a for a in asks if found[a["comment"]].by_owner]:
+        r["done"][a["comment"]] = now  # the channel's own "help": no answer
+    asks = [a for a in asks if a["comment"] not in r["done"]]
+    if not asks:
+        return 0
+    import engine
+    import savemove
+    sm = _tested(world, now)
+    paste = savemove.line(sm, world.universe, now, world.launch_time, world.gen_seconds)
+    fate = render.fate_line(world.universe, world.forecast, world.launch_time, world.gen_seconds, engine.FORECAST_GENS)
+    text = render.ask_reply(fate, paste)
+    posted = 0
+    for a in asks:
+        if posted >= REPLY_PER_RUN or r["comments"] >= REPLY_MAX:
+            break
+        if r["authors"].get(a["author"], 0) >= REPLY_PER_AUTHOR:
+            r["done"][a["comment"]] = now  # enough for this person today
+            continue
+        new = {}
+        out = _post(world, "reply_comment", now, lambda: new.setdefault(
+            "id", yt.reply_to_comment(found[a["comment"]].id, text, headroom=REPLY_HEADROOM)), events)
+        if out in ("skip", "wait"):
+            break
+        r["done"][a["comment"]] = now  # answered, or it failed (e.g. deleted): never twice
+        if out == "ok":
+            posted += 1
+            r["comments"] += 1
+            r["authors"][a["author"]] = r["authors"].get(a["author"], 0) + 1
+            if new.get("id"):
+                world.admission.seen[admission.keyed(key, "comment", new["id"])] = now
+            events.append({"type": "display", "what": "ask_reply", "suggested": bool(paste)})
+    r["asks"] = [a for a in r["asks"] if a["comment"] not in r["done"]]
+    return posted
+
+
+def answer_chat_asks(world, yt, asked: list[dict], comments: list, now: float, events: list[dict], key: bytes) -> int:
+    """Answer this run's live-chat messages that asked for a move (note_asks): one message, the askers by @handle
+    (in memory only), within the chat's daily cap. Not kept: an answer that can't be posted now is let go."""
+    if not asked or not hasattr(yt, "insert_chat_message"):
+        return 0
+    r = state(world, now)
+    if r["chat"] >= CHAT_SUMMARY_MAX:
+        return 0
+    import savemove
+    import youtube
+    names = {admission.keyed(key, "comment", c.id): c.name for c in comments if c.video < 0}
+    who = []
+    for a in asked:
+        h = render.chat_handle(names.get(a["comment"]))
+        if h and h not in who:
+            who.append(h)
+    sm = _tested(world, now)
+    tip = savemove.short_line(sm, world.universe, now, world.gen_seconds)
+    tip = tip[0].upper() + tip[1:] if tip else "Nothing I tried just now is sure to help: any move is a gamble"
+    text = f"{render.REPLY_MARK} {' '.join(who) + ': ' if who else ''}{tip}"
+    while len(text) > youtube.CHAT_MESSAGE_MAX and who:  # fewer names before a cut claim
+        who.pop()
+        text = f"{render.REPLY_MARK} {' '.join(who) + ': ' if who else ''}{tip}"
+    if len(text) > youtube.CHAT_MESSAGE_MAX:
+        return 0
+    sent = {}
+    out = _post(world, "chat_summary", now, lambda: sent.setdefault(
+        "id", yt.insert_chat_message(text, headroom=REPLY_HEADROOM)), events)
+    if out != "ok" or not sent.get("id"):
+        return 0
+    r["chat"] += 1
+    events.append({"type": "display", "what": "chat_ask", "asks": len(asked), "suggested": bool(sm and sm.get("move"))})
+    return 1
 
 
 def post_chat_summary(world, yt, landed: list[dict], comments: list, now: float, events: list[dict],

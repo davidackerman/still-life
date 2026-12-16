@@ -127,6 +127,27 @@ class Command:
     erase: bool = False  # "black": the cells under it die instead of coming alive
 
 
+# Asking for a move instead of making one (Dec 15, the owner: people "won't know what to type" and should be able to
+# ask): a short message that is only that ("help", "hint", "?", "best move?", "what should I type?", "any ideas?").
+# It lands no cells (asking for advice never costs the world time); replies.py answers it with a move just tested.
+_ASK_RE = re.compile(r"""^\W*(?:
+      help(?:\s+(?:me|pls|please))?|hint|tips?|ideas?|suggestions?|advice|\?+
+    | (?:any|got\s+any)\s+(?:tips|ideas|suggestions|advice)
+    | (?:what(?:'s|\s+is)?\s+)?(?:a\s+|the\s+)?(?:best|good|right)\s+move
+    | what\s+(?:should|do|can|to)\s+(?:i\s+)?(?:type|comment|write|say|put|play|do)(?:\s+(?:here|now|next|to\s+(?:help|save\s+it)))?
+    | what\s+(?:do\s+)?i\s+(?:type|comment|write|say)
+    | suggest\s+(?:a\s+)?move | how\s+(?:do\s+i|to)\s+(?:play|help|save\s+it)
+)\W*$""", re.IGNORECASE | re.VERBOSE)
+ASK_MAX_CHARS = 60
+
+
+def asks(text: str) -> bool:
+    """A message asking what move to make, and nothing else: no pattern name, number, color or "black" (chatter),
+    so "help glider" is still a glider and "what should I type, 40,20?" is a move at 40,20."""
+    t = text.strip()
+    return len(t) <= ASK_MAX_CHARS and chatter(t) and bool(_ASK_RE.match(t))
+
+
 def chatter(text: str) -> bool:
     """Words with nothing a move is made of: no pattern name, no number, no color, no "black" ("thanks!",
     "cool"). Anything still plays as a top-level comment; only a reply to the bot's own reply is held to this."""

@@ -32,6 +32,7 @@ Comment on [the video](https://www.youtube.com/watch?v=oFWeLMe4bhI) or any of it
 | a pattern's name on its own: `block`, `glider ne`, `acorn` | that pattern, at a spot picked from your comment |
 | anything else | a 5×5 random patch made from your comment |
 | `random x,y` | that same random patch, its top-left corner at (x, y) |
+| `help`, or just "what should I type?" / "best move?" | no cells: the bot answers with a move it just tested to give the universe the most time (a reply under your comment, or a message in the live chat) |
 | add `red`, `orange`, `yellow`, `blue`, `purple`, `pink` or `cyan` | your cells in that color, on the live stream and in the Shorts |
 | add `black` to a pattern: `glider 40,20 black`, `block black` | erases instead: the living cells under that shape die (only dead, so life can grow back into them). The five patterns erase, and so does `random` (`random 40,20 black`: its patch's live cells), one per person every 2 minutes (more wait their turn); a comment that names neither never erases |
 | add a time: `rpent 40,30 in 1h`, `hi in 30 min` | the move lands that much later (up to a day ahead, 10 scheduled per person); the stream shows what's coming up |
@@ -55,6 +56,7 @@ Each change is also flagged ✨ on the [live page](https://davidackerman.github.
 - **Mon Nov 16, 11:29 AM:** the future: at :15 and :45 the stream plays how it dies if nobody comments
 - **Mon Nov 16, 3:26 PM:** black erases: `glider 40,20 black` kills the living cells under that shape (one eraser per person every 2 minutes)
 - **Tue Dec 15, 6:20 PM:** the move lab: the [live page](https://davidackerman.github.io/still-life/) tests a move before you post it (what it does to the time left), or finds a hero move and a villain move for you
+- **Tue Dec 15:** ask for a move: comment `help` (or "what should I type?") and the bot answers with a move it just tested; asking lands no cells
 
 ## How it lives and dies
 

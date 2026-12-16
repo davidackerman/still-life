@@ -592,6 +592,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
                              shape=u.grid.shape, launch_time=world.launch_time, gen_seconds=world.gen_seconds)
     if counts["new"]:
         count_comments(world, counts["new"], target_generation(now, world.launch_time, world.gen_seconds))
+    asked_chat = replies.note_asks(world, counts.pop("asks", []), now, flags)  # "help": answered at the end
     sim_from = len(events)
 
     # 2. simulation (authoritative)
@@ -857,6 +858,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         replies.post_replies(world, yt, comments, now, events, world.key)
     if "reply_chat" in flags and u.phase != DIED:
         replies.post_chat_summary(world, yt, landed_chat, comments, now, events, world.key)
+        replies.answer_chat_asks(world, yt, asked_chat, comments, now, events, world.key)
 
     for d, n in PEOPLE_BEFORE.items():  # (a count of people by day, for the live page's chart)
         world.people_days.setdefault(str(d), n)

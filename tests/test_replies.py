@@ -392,3 +392,91 @@ def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat():
     rec = {"command": "random 5x5 at 45,35", "move": "random 5x5 at 45,35 blue", "changed": True,
            "eff": {"gen": 10, "before": 2000, "after": 2300, "horizon": 30000}}  # (a record from before "color")
     assert render.chat_item(rec, 720, 120, addressed=False) == "blue random patch at 45,35: +10h"
+
+
+# ---------------------------------------------------------------- "help": asking for a move instead of making one
+TESTED = {"move": "glider 88,12 se", "gains": [2100, 2200, 2400], "capped": False, "offsets": [2, 15, 30], "tried": 1}
+
+
+def fake_search(monkeypatch, move=True):
+    import savemove
+    calls = []
+
+    def search(u, forecast, now, **kw):
+        calls.append(now)
+        return {"key": [u.history_base, u.phase], "at": now, "gen": u.generation, **TESTED,
+                **({} if move else {"move": None, "gains": []})}
+    monkeypatch.setattr(savemove, "search", search)
+    return calls
+
+
+def test_help_lands_nothing_and_is_answered_with_a_move_just_tested(monkeypatch):
+    calls = fake_search(monkeypatch)
+    w, yt = world(), ReplyYT([player("Ugx-help", "UC-asker", "what should I type?")])
+    ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    assert not [e for e in ev if e["type"] == "injection"] and w.admission.queue == []  # no cells
+    assert [e for e in ev if e["type"] == "tick"][0]["rejected"] == {"asked": 1}
+    [(cid, text, _)] = yt.replies
+    assert cid == "Ugx-help" and text.startswith(render.REPLY_MARK + " If nobody else comments, it ")
+    assert "Paste this by Fri 4:10 AM ET to give it more time: glider 88,12 se (adds about 3 days if nobody else " \
+           "comments first; tested Fri 3:10 AM ET). After that, test a fresh one on the live page: " in text
+    assert text.endswith(render.LIVE_ADDRESS) and "what should I type" not in text and len(calls) == 1
+    engine.tick(w, LAUNCH + 900, yt, flags=ON)
+    assert len(yt.replies) == 1  # never twice
+    state = json.dumps(w.to_state()[0])
+    assert "Ugx-help" not in state and "UC-asker" not in state  # keyed ids only
+
+
+def test_help_with_a_move_in_it_is_that_move():
+    w, yt = world(), ReplyYT([player("c1", "u1", "help glider 40,20")])
+    ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    assert [e["command"] for e in ev if e["type"] == "injection"] == ["glider 40,20 se"]
+
+
+@pytest.mark.parametrize("text,ask", [
+    ("help", True), ("Help!", True), ("?", True), ("best move?", True), ("what's the best move?", True),
+    ("What should I comment", True), ("any ideas?", True), ("how do I play?", True), ("hint 💡", True),
+    ("help glider", False), ("what should I type, 40,20?", False), ("help red", False), ("helpful", False),
+    ("I alone will save this planet", False), ("hello", False), ("what is this", False), ("glider", False)])
+def test_what_counts_as_asking(text, ask):
+    import commands
+    assert commands.asks(text) is ask
+
+
+def test_when_nothing_tried_is_sure_to_help_the_answer_says_any_move_is_a_gamble(monkeypatch):
+    fake_search(monkeypatch, move=False)
+    w, yt = world(), ReplyYT([player("c1", "u1", "help")])
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    [(_, text, _)] = yt.replies
+    assert "any move is a gamble" in text and "Paste" not in text and text.endswith(render.LIVE_ADDRESS)
+
+
+def test_help_in_the_live_chat_is_answered_in_the_chat_by_handle(monkeypatch):
+    calls = fake_search(monkeypatch)
+    w, yt = world(), ReplyYT(chat=[chatter(1, "help"), chatter(2, "best move?"), chatter(3, "glider 40,20")])
+    ev = engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    assert [e["command"] for e in ev if e["type"] == "injection"] == ["glider 40,20 se"]
+    summary, answer = yt.messages
+    assert "@vw3 glider 40,20 se landed" in summary
+    assert answer == (f"{render.REPLY_MARK} @vw1 @vw2: Paste glider 88,12 se by Fri 4:10 AM ET (adds about 3 days if "
+                      "nobody else comments first)")
+    assert len(answer) <= youtube.CHAT_MESSAGE_MAX and len(calls) == 1 and yt.replies == []
+    state, log = json.dumps(w.to_state()[0]), json.dumps(ev)
+    assert "@vw" not in state and "@vw" not in log
+
+
+def test_help_is_answered_first_and_shares_the_caps(monkeypatch):
+    fake_search(monkeypatch)
+    w = world()
+    yt = ReplyYT([player(f"m{i}", f"u{i}", f"glider {10 * i},5", LAUNCH + 60 + i) for i in range(3)]
+                 + [player("h1", "uh", "help", LAUNCH + 70)])
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    assert len(yt.replies) == replies.REPLY_PER_RUN and yt.replies[0][0] == "h1"
+
+
+def test_help_is_left_alone_when_replies_are_off(monkeypatch):
+    calls = fake_search(monkeypatch)
+    w, yt = world(), ReplyYT([player("c1", "u1", "help")], chat=[chatter(1, "help")])
+    ev = engine.tick(w, LAUNCH + 600, yt)
+    assert yt.replies == [] and yt.messages == [] and calls == []
+    assert not [e for e in ev if e["type"] == "injection"]  # still no cells

@@ -107,7 +107,8 @@ def admit(state: Admission, new_comments: list[Comment], now: float, key: bytes,
 
     A comment's generation is the one it was posted in (from `launch_time`, one
     every `gen_seconds`), the one it lands in. Returns counts:
-    {"new": n, "accepted": n, "rejected": {reason: n}}.
+    {"new": n, "accepted": n, "rejected": {reason: n}}, plus "asks": [...] when a comment
+    asked for a move instead of making one (commands.asks; rejected as "asked").
     """
     state.prune(now)
     cooldown = AUTHOR_COOLDOWN_S if cooldown_s is None else cooldown_s
@@ -135,6 +136,9 @@ def admit(state: Admission, new_comments: list[Comment], now: float, key: bytes,
         last = state.last_accepted.get(author)
         if dead:
             reason = "universe_dead"
+        elif commands.asks(c.text):  # "help": no cells; answered with a tested move (replies.py), keyed ids only
+            reason = "asked"
+            counts.setdefault("asks", []).append({"comment": kid, "author": author, "chat": c.video < 0})
         elif cooldown and last is not None and abs(c.epoch - last) < cooldown:  # also late arrivals
             reason = "author_rate_limit"
         elif c.reply and c.answers_bot and commands.chatter(c.text):  # Dec 13: "thanks" under the bot's reply

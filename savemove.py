@@ -176,6 +176,16 @@ def amount(gains: list[int], gen_seconds: int, capped: bool) -> str:
     return f"about {lo[0]} {lo[1]} to {hi[0]} {hi[1]}"
 
 
+def short_line(sm: dict | None, u: Universe, now: float, gen_seconds: int) -> str | None:
+    """line()'s claim in fewer words, for a live-chat answer (200 characters a message): "paste glider 105,63 sw by
+    Tue 10:25 PM ET (adds about 2–4 days if nobody else comments first)", or None, as line()."""
+    if not sm or not sm.get("move") or not fresh(sm, u, now):
+        return None
+    until = render.clock(sm["at"] + max(sm.get("offsets") or OFFSETS) * gen_seconds, date=False)
+    verb = "breaks the loop and adds" if u.phase == FLATLINING else "adds"
+    return f"paste {sm['move']} by {until} ({verb} {amount(sm['gains'], gen_seconds, sm['capped'])} if nobody else comments first)"
+
+
 def line(sm: dict | None, u: Universe, now: float, launch_time: float, gen_seconds: int) -> str | None:
     """The status comment's line for a tested move, or None (no move added time, or it was tested on
     another board: then the quiet-corner suggestion). It names the last landing time tested as a deadline
