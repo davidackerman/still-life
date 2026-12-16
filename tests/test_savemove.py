@@ -62,8 +62,8 @@ def test_the_line_says_how_much_when_it_was_tested_and_that_it_depends():
     rec = {"key": [u.history_base, u.phase], "at": LAUNCH, "gen": 0, "move": "glider 88,12 se",
            "gains": [2100, 2200, 2400], "capped": False, "offsets": [2, 15, 30]}
     line = savemove.line(rec, u, LAUNCH + 60, LAUNCH, 120)
-    assert line == ("Paste this to give it more time: glider 88,12 se (adds about 3 days if it lands within the hour "
-                    "and nobody else comments; tested Fri 3:00 AM ET, and it depends on when it lands)")
+    assert line == ("Paste this by Fri 4:00 AM ET to give it more time: glider 88,12 se (adds about 3 days if nobody "
+                    "else comments first; tested Fri 3:00 AM ET). After that, test a fresh one on the live page")
     assert savemove.amount([700, 2200], 120, False) == "about 1–3 days"
     assert savemove.amount([100, 200], 120, False) == "about 3–7 hours"
     assert savemove.amount([200, 900], 120, False) == "about 7 hours to 1 day"
@@ -117,8 +117,8 @@ def test_the_status_comment_suggests_the_tested_move_and_searches_only_when_writ
     engine.tick(w, t0 + 60, yt, flags={"save_move"})
     text = yt.updates[-1][1]
     assert len(calls) == 1 and w.save_move["move"]
-    assert f"👉 Paste this to give it more time: {w.save_move['move']} (adds " in text
-    assert "if it lands within the hour and nobody else comments; tested " in text
+    assert "👉 Paste this by " in text and f" to give it more time: {w.save_move['move']} (adds " in text
+    assert "if nobody else comments first; tested " in text and "test a fresh one on the live page" in text
     assert "Try one:" not in text and text.rstrip().splitlines()[-1].startswith("Test a move before you post it, or rewind every move")
     for t in range(360, 3000, 300):  # nothing to write: no search
         engine.tick(w, t0 + t, yt, flags={"save_move"})
@@ -146,7 +146,7 @@ def test_a_new_shorts_first_status_comment_has_it_too(monkeypatch):
     w = engine.World(u, LAUNCH, key=b"k" * 16, pinned_suggest=render.suggestion(u))
     engine.refresh_forecast(w)
     monkeypatch.setenv("SAVE_MOVE", "on")
-    assert "👉 Paste this to give it more time: " in daily.first_status(w, LAUNCH + 300 * 120)
+    assert "👉 Paste this by " in daily.first_status(w, LAUNCH + 300 * 120)
     monkeypatch.delenv("SAVE_MOVE")
     w.save_move = None
     assert "Try one: " in daily.first_status(w, LAUNCH + 300 * 120)

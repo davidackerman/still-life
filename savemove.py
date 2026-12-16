@@ -178,12 +178,15 @@ def amount(gains: list[int], gen_seconds: int, capped: bool) -> str:
 
 def line(sm: dict | None, u: Universe, now: float, launch_time: float, gen_seconds: int) -> str | None:
     """The status comment's line for a tested move, or None (no move added time, or it was tested on
-    another board: then the quiet-corner suggestion). It says when it was tested: the claim is for
-    landing within the hour from then, and stays true as written."""
+    another board: then the quiet-corner suggestion). It names the last landing time tested as a deadline
+    ("Paste this by Tue 7:49 PM ET"), so a status comment that stays up for hours after it was written
+    still claims only what was tested, and says where to test a fresh one after that (the live page's move
+    lab; the address is the status comment's last line)."""
     if not sm or not sm.get("move") or not fresh(sm, u, now):
         return None
     tested = render.clock(sm["at"], date=False)
-    window = "within the hour" if max(sm.get("offsets") or OFFSETS) * gen_seconds >= 3000 else "soon"
+    until = render.clock(sm["at"] + max(sm.get("offsets") or OFFSETS) * gen_seconds, date=False)
     verb = "breaks the loop and adds" if u.phase == FLATLINING else "adds"
-    return (f"Paste this to give it more time: {sm['move']} ({verb} {amount(sm['gains'], gen_seconds, sm['capped'])} "
-            f"if it lands {window} and nobody else comments; tested {tested}, and it depends on when it lands)")
+    return (f"Paste this by {until} to give it more time: {sm['move']} ({verb} "
+            f"{amount(sm['gains'], gen_seconds, sm['capped'])} if nobody else comments first; tested {tested}). "
+            "After that, test a fresh one on the live page")
