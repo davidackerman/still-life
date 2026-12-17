@@ -17,7 +17,7 @@
    "64be2c46ee1c02c3fc9ad4ca84e21ce8": 1797301456.0,
    "6de185855b62a2e4a02761e0ca83accf": 1797489416.0,
    "afde012bcc536390ec79dab1fde4b0cb": 1797301155.139792,
-   "b41860feda69e149c4af2a76a97661fc": 1797518241.279024,
+   "b41860feda69e149c4af2a76a97661fc": 1797518314.149599,
    "b85eb609f6ffd60d9b59dd2e3a485abc": 1797386599.752016,
    "d60b177e379033f6d6612486c143fd02": 1797300904.0,
    "d624e925204eeeb2e883042b704aec92": 1797298504.0,
@@ -30,10 +30,71 @@
    },
    "b41860feda69e149c4af2a76a97661fc": {
     "28364": 3,
-    "28366": 3
+    "28366": 3,
+    "28367": 1
    }
   },
-  "queue": [],
+  "queue": [
+   {
+    "author": "b41860feda69e149c4af2a76a97661fc",
+    "cells": [
+     [
+      91,
+      56
+     ],
+     [
+      91,
+      57
+     ],
+     [
+      91,
+      58
+     ],
+     [
+      91,
+      59
+     ],
+     [
+      92,
+      57
+     ],
+     [
+      92,
+      58
+     ],
+     [
+      92,
+      60
+     ],
+     [
+      94,
+      56
+     ],
+     [
+      94,
+      59
+     ],
+     [
+      94,
+      60
+     ],
+     [
+      95,
+      56
+     ],
+     [
+      95,
+      59
+     ]
+    ],
+    "chat": true,
+    "command": "random 5x5 at 91,56",
+    "comment": "affe982c97a444c30e8204caf93c819e",
+    "land_gen": 28367,
+    "published_at": 1797518314.149599,
+    "video": -1
+   }
+  ],
   "seen": {
    "016acdfc991137f5f6a2bb89a693f01e": 1797428373.484472,
    "0289a47a68b031c976ec7593f51b12d8": 1797489514.2682266,
@@ -77,6 +138,7 @@
    "a2eae075ed604918f0b256133d5027b7": 1797302245.0,
    "a401fb5a379471d219a264ead3df524b": 1797300993.8292718,
    "a918be3b2bab150c96bc63de818e84ab": 1797320513.436102,
+   "affe982c97a444c30e8204caf93c819e": 1797518314.149599,
    "b055ab9ccd00932e6439e376cdd45d0d": 1797518233.546403,
    "b383d23fa6e4206a4fdce3b52f45c3a8": 1797488837.26414,
    "b92890efd19c79ceac96cbb4872588b0": 1797379668.0,
@@ -100,18 +162,18 @@
   }
  },
  "chat": {
-  "heard": 1797518247.9047923,
+  "heard": 1797518315.4254878,
   "id": "KicKGFVDaDlvNWRHaGljek5jcTI5UXNSWjZwZxILSGZVcXpOSXlxOTA",
   "looked": 1794868714.0820858,
-  "polled": 1797518247.9047923,
-  "token": "GLDY_qHV2pgDIPKI2KfV2pgD",
-  "wait_ms": 1008
+  "polled": 1797518315.4254878,
+  "token": "GN-t3sTV2pgDIJynncbV2pgD",
+  "wait_ms": 1034
  },
  "comments_read_at": 1797518247.9047923,
  "comments_seen": {
   "day": 40,
-  "today": 10,
-  "total": 2674
+  "today": 11,
+  "total": 2675
  },
  "config": {
   "extra_videos": [
@@ -546,8 +608,8 @@
   "last_thumb_at": 1797489002.4883957,
   "last_thumb_headline": "A COMMENT BROKE THE LOOP",
   "last_thumb_phase": "CONTESTED",
-  "last_title": "This video dies in 1d 13h 45m if nobody comments: a comment broke the loop · saved 1× · live title",
-  "last_title_at": 1797516461.4102123,
+  "last_title": "This video dies in 1d 20h 45m if nobody comments: a comment broke the loop · saved 1× · live title",
+  "last_title_at": 1797518315.4254878,
   "migrations": [
    "readmit-dropped-2026-11-09",
    "recent-in-hours-2026-11-09",
@@ -982,8 +1044,8 @@
   "gen": 28366
  },
  "log": {
-  "head": "372a4cead83f4f8e73d400aff2587fe7034cb4d1491377d22062f234361ef498",
-  "seq": 49381
+  "head": "43bded51de0b7eda8717df59af716a72821843ca5583b8b0b86cd2f9a4d99ea5",
+  "seq": 49383
  },
  "people_days": {
   "10": 309,
@@ -1027,7 +1089,7 @@
  },
  "quota": {
   "day": "2026-12-17",
-  "used": 2048
+  "used": 2104
  },
  "replies": {
   "asks": [],
