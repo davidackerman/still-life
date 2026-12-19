@@ -78,11 +78,18 @@ from dataclasses import dataclass, replace
 import life
 
 MAX_CELLS = 25
+SHAPES = ("snowflake", "star", "heart", "smiley", "tree", "ring", "cross")  # shape words (Dec 19), life.PATTERNS
+_SHAPE_ALT = r"snowflake|star|heart|smiley|tree|ring|cross"
+_SHAPES_PLURAL_RE = re.compile(rf"\b({_SHAPE_ALT})s\b", re.IGNORECASE | re.ASCII)  # "hearts": a heart
+# emoji people type for a shape word: read as the word (parse)
+EMOJI = {"❄": "snowflake", "⭐": "star", "🌟": "star", "★": "star", "❤": "heart", "♥": "heart", "💙": "heart",
+         "🩵": "heart", "💜": "heart", "🙂": "smiley", "😊": "smiley", "😀": "smiley", "☺": "smiley", "🌲": "tree",
+         "🎄": "tree", "⭕": "ring", "💍": "ring", "✝": "cross", "➕": "cross"}
 _COORD = r"([0-9]+)\s*,\s*([0-9]+)"
 # "15,15", "15x15", "15X15", "15×15", "15 15", "15;15", "15.15", "(15, 15)"
 _PATTERN_COORD = r"(?:\(\s*)?([0-9]+)\s*(?:,|;|\.|x|×|\s)\s*([0-9]+)(?:\s*\))?"
 _PATTERN_RE = re.compile(  # ... and after "at": "block at 45 35"
-    rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel)\s+(?:at\s+)?{_PATTERN_COORD}"
+    rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel|{_SHAPE_ALT})\s+(?:at\s+)?{_PATTERN_COORD}"
     rf"(?:\s+(ne|nw|se|sw)\b)?",
     re.IGNORECASE | re.ASCII,
 )
@@ -91,7 +98,7 @@ _RANDOM_RE = re.compile(rf"\brandom\s+(?:5\s*[x×]\s*5\s+(?:at\s+)?|at\s+)?(?!5\
                         re.IGNORECASE | re.ASCII)
 _CELLS_RE = re.compile(rf"\bcells((?:\s+{_COORD})+)", re.IGNORECASE | re.ASCII)
 # a pattern's name with no number after it (any digits, so "block ١,٢" is not one, nor "acorn -1,5")
-_BARE_RE = re.compile(r"\b(glider|block|square|blinker|rpent|acorn)\b(?!\s*[-+]?\s*\d)(?:\s+(ne|nw|se|sw)\b)?", re.IGNORECASE)
+_BARE_RE = re.compile(rf"\b(glider|block|square|blinker|rpent|acorn|{_SHAPE_ALT})\b(?!\s*[-+]?\s*\d)(?:\s+(ne|nw|se|sw)\b)?", re.IGNORECASE)
 # a place on its own, "8,56" or "8, 56" or "(8, 56)": not part of a longer number or list ("1,000", "-1,5", "1,2,3")
 _NUM = r"(0|[1-9][0-9]{0,2})"
 _PLACE_RE = re.compile(rf"(?<![\w.,+\-]){_NUM}\s*,\s*{_NUM}(?![\w.,])", re.ASCII)
@@ -104,12 +111,12 @@ COLORS = ("red", "orange", "yellow", "blue", "purple", "pink", "cyan")  # paint 
 _COLOR_RE = re.compile(rf"\b({'|'.join(COLORS)})\b", re.IGNORECASE | re.ASCII)
 ALIASES = {"square": "block"}  # other words people use for a pattern ("blue square": a blue block)
 ERASE = "black"  # with a named pattern: its cells die instead (Command.erase)
-ERASERS = ("glider", "block", "blinker", "rpent", "acorn")  # what "black" works with, and "random" said in words (not cells)
+ERASERS = ("glider", "block", "blinker", "rpent", "acorn", *SHAPES)  # what "black" works with, and "random" said in words (not cells)
 _RANDOM_WORD_RE = re.compile(r"\brandom\b", re.IGNORECASE | re.ASCII)
 # What "1".."4" hatch: the latest race Short's shapes, in its tiles' order (life.PATTERNS). A new race: change this.
 RACE_PICKS = ("eheptomino", "multum", "hook", "herschel")
 _PICK_TOKEN_RE = re.compile(r"[a-z]+|[0-9]+", re.IGNORECASE | re.ASCII)
-_ANY_NAME_RE = re.compile(r"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel|random|cells)\b",
+_ANY_NAME_RE = re.compile(rf"\b(glider|block|square|blinker|rpent|acorn|eheptomino|multum|hook|herschel|random|cells|{_SHAPE_ALT})\b",
                           re.IGNORECASE | re.ASCII)
 MAX_PICK_WORDS = 6
 _ERASE_RE = re.compile(rf"\b{ERASE}\b", re.IGNORECASE | re.ASCII)
@@ -208,7 +215,7 @@ def place(text: str, shape=(life.H, life.W)) -> tuple[int, int] | None:
 
 # What a comment may say besides one place for that place to count when written loosely (loose_place)
 _GRAMMAR_WORDS = frozenset({"glider", "block", "square", "blinker", "rpent", "acorn", "eheptomino", "multum", "hook",
-                            "herschel", "random", "ne", "nw", "se", "sw", "at", ERASE, *COLORS})
+                            "herschel", *SHAPES, "random", "ne", "nw", "se", "sw", "at", ERASE, *COLORS})
 
 
 def loose_place(text: str, shape=(life.H, life.W)) -> tuple[int, int] | None:
@@ -271,6 +278,8 @@ def random_patch(comment_id: str, text: str, shape=(life.H, life.W), at: tuple[i
 
 def parse(comment_id: str, text: str, shape=(life.H, life.W)) -> Command:
     """The command a comment injects. Never fails: falls back to a random patch."""
+    text = "".join(f" {EMOJI[ch]} " if ch in EMOJI else ch for ch in text)  # "❄️ 40,20": a snowflake
+    text = _SHAPES_PLURAL_RE.sub(r"\1", text)
     delay, m = 0, _DELAY_RE.search(text)
     words = text
     if m:  # the time comes out first, so its number is never read as a coordinate

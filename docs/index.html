@@ -62,6 +62,16 @@
       <button id="labtest" class="labbtn">Test it</button>
       <button id="labbest" class="labbtn">Find a hero move and a villain move</button>
     </div>
+    <div id="labdraw" class="labdraw" hidden>
+      <p class="labhint">Tap squares to draw your shape (up to 25 cells), then tap the board where its top-left corner goes.</p>
+      <canvas id="labpad" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto" aria-label="Drawing pad for your own shape"></canvas>
+      <div class="labrow">
+        <span id="padshapes"></span>
+        <button id="padclear" class="labbtn">Clear</button>
+        <button id="padplay" class="labbtn">▶ Watch it on its own</button>
+        <span id="padcount" class="padcount"></span>
+      </div>
+    </div>
     <p id="labout" class="labout" aria-live="polite"></p>
     <div id="labfound" class="labfound"></div>
     <p class="labnote">A test assumes your move lands right now and nobody else moves first. A move lands at the
@@ -92,7 +102,8 @@
 <table>
 <tr><td><code>glider x,y [ne|nw|se|sw]</code></td><td>a glider (default <code>se</code>)</td></tr>
 <tr><td><code>block x,y</code> · <code>blinker x,y</code> · <code>rpent x,y</code> · <code>acorn x,y</code></td><td>a pattern with its top-left corner at (x, y)</td></tr>
-<tr><td><code>cells x,y x,y …</code></td><td>up to 25 single cells</td></tr>
+<tr><td><code>snowflake</code> · <code>star</code> · <code>heart</code> · <code>smiley</code> · <code>tree</code> · <code>ring</code> · <code>cross</code></td><td>a ready-made shape (add x,y for a spot, or leave it out); ❄️ ❤️ ⭐ 🙂 🌲 work too</td></tr>
+<tr><td><code>cells x,y x,y …</code></td><td>up to 25 single cells: your own shape (draw it in "Try a move" above, pick ✏️ draw your own)</td></tr>
 <tr><td>a place on its own: <code>8,56 red</code>, <code>glider red 8,56</code></td><td>your move goes there: the pattern you name, or else a 5×5 random patch</td></tr>
 <tr><td>a pattern's name on its own: <code>block</code>, <code>glider ne</code>, <code>acorn</code></td><td>that pattern, at a spot picked from your comment</td></tr>
 <tr><td><code>help</code>, or "what should I type?"</td><td>no cells: the bot answers with a move it just tested to give it the most time</td></tr>
@@ -123,6 +134,9 @@
   .labbtn:disabled { opacity: .55; cursor: progress; }
   .labrow select, .labrow input { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); }
   .labout { font-size: 1.05em; min-height: 1.4em; }
+  .labpad { width: min(100%, 300px); aspect-ratio: 1; border-radius: 8px; background: #0e1018; cursor: crosshair; touch-action: none; display: block; margin: 6px 0; }
+  .padcount { opacity: 0.75; }
+  .padcount.over { color: #d33; opacity: 1; }
   .labfound { display: grid; gap: 6px; }
   .labitem { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .labitem code { font-size: 1.02em; background: var(--code); padding: 2px 6px; border-radius: 5px; }
@@ -1518,18 +1532,99 @@ const LAB_PATTERNS = {
   glider_se: [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]], glider_sw: [[1, 0], [0, 1], [0, 2], [1, 2], [2, 2]],
   glider_ne: [[0, 0], [1, 0], [2, 0], [2, 1], [1, 2]], glider_nw: [[0, 0], [1, 0], [2, 0], [0, 1], [1, 2]],
   block: [[0, 0], [1, 0], [0, 1], [1, 1]], blinker: [[0, 0], [1, 0], [2, 0]],
+  // shape words (life.PATTERNS): "snowflake 40,20", or just "snowflake"
+  snowflake: [[3, 0], [2, 1], [4, 1], [1, 2], [5, 2], [0, 3], [3, 3], [6, 3], [1, 4], [5, 4], [2, 5], [4, 5], [3, 6]],
+  star: [[0, 0], [4, 0], [1, 1], [3, 1], [2, 2], [1, 3], [3, 3], [0, 4], [4, 4]],
+  heart: [[1, 0], [2, 0], [4, 0], [5, 0], [0, 1], [3, 1], [6, 1], [0, 2], [6, 2], [1, 3], [5, 3], [2, 4], [4, 4], [3, 5]],
+  smiley: [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [0, 1], [6, 1], [0, 2], [2, 2], [4, 2], [6, 2], [0, 3], [6, 3], [0, 4], [2, 4], [4, 4], [6, 4], [0, 5], [3, 5], [6, 5], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6]],
+  tree: [[3, 0], [2, 1], [4, 1], [1, 2], [5, 2], [0, 3], [1, 3], [2, 3], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [3, 5]],
+  ring: [[2, 0], [3, 0], [4, 0], [5, 0], [1, 1], [6, 1], [0, 2], [7, 2], [0, 3], [7, 3], [0, 4], [7, 4], [1, 5], [6, 5], [2, 6], [3, 6], [4, 6]],
+  cross: [[3, 0], [2, 1], [3, 1], [4, 1], [3, 2], [0, 3], [2, 3], [3, 3], [4, 3], [6, 3], [3, 4], [2, 5], [3, 5], [4, 5], [3, 6]],
 };
 const LAB_NAMES = [["rpent", "rpent"], ["acorn", "acorn"], ["glider_se", "glider se"], ["glider_sw", "glider sw"],
-  ["glider_ne", "glider ne"], ["glider_nw", "glider nw"], ["block", "block"], ["blinker", "blinker"]];
+  ["glider_ne", "glider ne"], ["glider_nw", "glider nw"], ["block", "block"], ["blinker", "blinker"],
+  ["snowflake", "snowflake"], ["star", "star"], ["heart", "heart"], ["smiley", "smiley"], ["tree", "tree"], ["ring", "ring"], ["cross", "cross"]];
+LAB_NAMES.push(["own", "✏️ draw your own"]);
 for (const [v, t] of LAB_NAMES) { const o = document.createElement("option"); o.value = v; o.textContent = t; $("labpat").appendChild(o); }
-const labCmd = (pat, x, y) => (pat.startsWith("glider_") ? `glider ${x},${y} ${pat.slice(7)}` : `${pat} ${x},${y}`);
+// ---- your own shape: drawn on a pad, played as "cells x,y x,y ..." (the bot takes 1 to 25 cells, top-left at x,y, wrapped)
+const PAD = 13, PAD_MAX = 25;
+let padDraw = new Uint8Array(PAD * PAD), padShow = padDraw, padTimer = null;
+function padOffsets() {                                    // the drawn cells, their top-left at 0,0
+  const c = [];
+  for (let i = 0; i < PAD * PAD; i++) if (padDraw[i]) c.push([i % PAD, Math.floor(i / PAD)]);
+  if (!c.length) return c;
+  const mx = Math.min(...c.map((d) => d[0])), my = Math.min(...c.map((d) => d[1]));
+  return c.map(([x, y]) => [x - mx, y - my]);
+}
+Object.defineProperty(LAB_PATTERNS, "own", { get: padOffsets });
+function padPaint() {
+  const cv = $("labpad"), g = cv.getContext("2d"), s = cv.width / PAD;
+  g.fillStyle = "#0e1018"; g.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < PAD * PAD; i++) {
+    g.fillStyle = padShow[i] ? "#46dcf0" : "#1c2030";
+    g.fillRect((i % PAD) * s + 1, Math.floor(i / PAD) * s + 1, s - 2, s - 2);
+  }
+  const n = padOffsets().length;
+  if (padShow === padDraw && !labBusy) { $("labout").textContent = ""; $("labfound").replaceChildren(); }
+  $("padcount").textContent = `${n} / ${PAD_MAX} cells`;
+  $("padcount").classList.toggle("over", n > PAD_MAX);
+}
+function padStop() { if (padTimer) { clearInterval(padTimer); padTimer = null; } $("padplay").textContent = "▶ Watch it on its own"; padShow = padDraw; padPaint(); }
+function padLoad(cells) {
+  padStop(); padDraw = new Uint8Array(PAD * PAD);
+  if (cells) {
+    const w = Math.max(...cells.map((d) => d[0])) + 1, h = Math.max(...cells.map((d) => d[1])) + 1;
+    const ox = (PAD - w) >> 1, oy = (PAD - h) >> 1;
+    for (const [x, y] of cells) padDraw[(y + oy) * PAD + x + ox] = 1;
+  }
+  padShow = padDraw; padPaint();
+}
+{
+  let painting = null;
+  const at = (e) => { const r = $("labpad").getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * PAD), Math.floor((e.clientY - r.top) / r.height * PAD)]; };
+  const put = (e) => { const [x, y] = at(e); if (x >= 0 && y >= 0 && x < PAD && y < PAD) { padDraw[y * PAD + x] = painting; padShow = padDraw; padPaint(); } };
+  $("labpad").addEventListener("pointerdown", (e) => {
+    padStop(); const [x, y] = at(e); if (x < 0 || y < 0 || x >= PAD || y >= PAD) return;
+    painting = padDraw[y * PAD + x] ? 0 : 1; put(e); $("labpad").setPointerCapture(e.pointerId);
+  });
+  $("labpad").addEventListener("pointermove", (e) => { if (painting !== null) put(e); });
+  $("labpad").addEventListener("pointerup", () => { painting = null; });
+  for (const k of ["snowflake", "star", "heart", "smiley", "tree", "ring", "cross"]) {  // start from a shape word, then change it
+    const b = document.createElement("button"); b.className = "labbtn"; b.textContent = k;
+    b.addEventListener("click", () => padLoad(LAB_PATTERNS[k])); $("padshapes").appendChild(b);
+  }
+  $("padclear").addEventListener("click", () => padLoad(null));
+  $("padplay").addEventListener("click", () => {             // on an empty board of its own (no wrapping), 3 generations a second
+    if (padTimer) { padStop(); return; }
+    let g = padDraw.slice();
+    $("padplay").textContent = "■ Back to my drawing";
+    padTimer = setInterval(() => {
+      const n = new Uint8Array(PAD * PAD);
+      for (let y = 0; y < PAD; y++) for (let x = 0; x < PAD; x++) {
+        let k = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const yy = y + dy, xx = x + dx;
+          if ((dx || dy) && yy >= 0 && xx >= 0 && yy < PAD && xx < PAD) k += g[yy * PAD + xx];
+        }
+        n[y * PAD + x] = k === 3 || (k === 2 && g[y * PAD + x]) ? 1 : 0;
+      }
+      g = n; padShow = g; padPaint();
+    }, 333);
+  });
+  $("labpat").addEventListener("change", () => { $("labdraw").hidden = $("labpat").value !== "own"; labMark.hidden = true; });
+  setTimeout(() => padLoad(LAB_PATTERNS.snowflake), 0);  // (after labBusy, below, exists)
+}
+const labCmd = (pat, x, y) => (pat === "own" ? "cells " + padOffsets().map(([dx, dy]) => `${(x + dx) % S.w},${(y + dy) % S.h}`).join(" ")
+  : pat.startsWith("glider_") ? `glider ${x},${y} ${pat.slice(7)}` : `${pat} ${x},${y}`);
 let labBase = null, labBusy = false;
 const labMark = document.createElement("div");
 labMark.className = "labmark"; labMark.hidden = true;
 canvas.parentElement.appendChild(labMark);
 function labShowMark(pat, x, y) {                          // outline where the pattern lands (not in full screen or 3D)
   if (!S || FS.on || LOOK3D || !canvas.offsetWidth) { labMark.hidden = true; return; }
-  const c = LAB_PATTERNS[pat], pw = Math.max(...c.map((d) => d[0])) + 1, ph = Math.max(...c.map((d) => d[1])) + 1;
+  const c = LAB_PATTERNS[pat];
+  if (!c.length) { labMark.hidden = true; return; }
+  const pw = Math.max(...c.map((d) => d[0])) + 1, ph = Math.max(...c.map((d) => d[1])) + 1;
   const sx = canvas.offsetWidth / S.w, sy = canvas.offsetHeight / S.h;
   Object.assign(labMark.style, { left: `${canvas.offsetLeft + (x - 0.5) * sx}px`, top: `${canvas.offsetTop + (y - 0.5) * sy}px`,
     width: `${(pw + 1) * sx}px`, height: `${(ph + 1) * sy}px` });
@@ -1591,6 +1686,10 @@ $("labtest").addEventListener("click", async () => {
   if (S.phase !== "ALIVE") { labNotAlive(); return; }
   const pat = $("labpat").value, x = Math.max(0, Math.min(S.w - 1, +$("labx").value | 0)), y = Math.max(0, Math.min(S.h - 1, +$("laby").value | 0));
   $("labx").value = x; $("laby").value = y;
+  if (pat === "own") {
+    const n = padOffsets().length;
+    if (!n || n > PAD_MAX) { $("labfound").replaceChildren(); $("labout").textContent = n ? `That's ${n} cells: the bot takes up to ${PAD_MAX}.` : "Draw a shape first."; return; }
+  }
   labShowMark(pat, x, y);
   labSetBusy(true);
   $("labout").textContent = "Testing…";

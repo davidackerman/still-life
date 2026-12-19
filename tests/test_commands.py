@@ -369,3 +369,14 @@ def test_chatter_is_words_with_nothing_a_move_is_made_of():
         assert commands.chatter(t), t
     for t in ("glider pls", "45x35", "blue", "black", "square", "random", "I said 3!"):
         assert not commands.chatter(t), t
+
+
+def test_shape_words_draw_their_shape_with_or_without_a_place():
+    for name in commands.SHAPES:
+        assert commands.parse("c1", f"{name} 40,20 cyan").desc == f"{name} 40,20"
+        assert commands.parse("c1", f"make a {name.upper()}s please").kind == name
+    assert commands.parse("c1", "How do I make a Snowflake?").kind == "snowflake"
+    assert commands.parse("c1", "❤️ 30,30").desc == "heart 30,30"
+    assert commands.parse("c1", "🎄").kind == "tree"
+    assert commands.parse("c1", "heart 20,20 black").erase
+    assert commands.parse("c1", "across the starry board").kind == "random"  # only the whole word

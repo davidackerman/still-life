@@ -127,6 +127,7 @@ LEGEND = [("glider_se", "glider", "x,y"),  # (its directions are on the live pag
           ("block", "block", "x,y"), ("blinker", "blinker", "x,y"),
           ("rpent", "rpent", "x,y"), ("acorn", "acorn", "x,y"), ("random", "random", "x,y"),
           (None, "cells", "x,y x,y …")]  # (pattern, what to type)
+TIP_SECONDS = 20  # the bottom line's tip changes this often (a different thing to try each time)
 DEMO_BOX, DEMO_CELL, DEMO_RATE = 9, 5, 4  # the legend's little films: 9 x 9 cells of 5 px, 4 generations a second
 MAIN_VIDEO = "oFWeLMe4bhI"  # universe #1; later universes keep their video in state.json
 INGEST = "rtmps://a.rtmps.youtube.com/live2/"
@@ -2175,7 +2176,17 @@ class Screen:
                 else "Every chat message knits new stitches. Some save it. Some kill it." if self.knit
                 else "Every chat message adds cells. Some save it. Some kill it.")
         d.text((x, y), head, font=font("bold", 36), fill=WHITE, anchor="lt")
-        try_one = f"try {render.suggestion(u)} (a quiet corner)   ·   " if u.phase != DIED else ""
+        tip = int(time.time() // TIP_SECONDS) % 4 if os.environ.get("TIP") is None else int(os.environ["TIP"])
+        if u.phase == DIED:
+            try_one = ""
+        elif tip == 0:
+            try_one = f"try {render.suggestion(u)} (a quiet corner)   ·   "
+        elif tip == 1:
+            try_one = f"draw your own shape at {render.LIVE_ADDRESS}   ·   "
+        elif tip == 2:
+            try_one = "type a shape: snowflake, heart, star, smiley, tree, ring, cross   ·   "
+        else:
+            try_one = "mix them: any shape + a place + a color, like glider 40,20 ne pink   ·   "
         line = f"Type it in the chat (or comment on youtu.be/{snap.video})   ·   {try_one}or just say anything"
         size = fit(d, line, "regular", 27, width, 18)
         d.text((x, y + 54), line, font=font("regular", size), fill=LIGHT, anchor="lt")
