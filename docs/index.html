@@ -1541,7 +1541,7 @@ for (const [sel, name] of [['a[href*="youtube.com"]', "to-youtube"], ['a[href*="
   for (const a of document.querySelectorAll(sel)) a.addEventListener("click", () => Stats.track(name));
 if (new URLSearchParams(location.search).has("full")) setFull(true);  // ?full opens with the board filling the window
 const START = new URLSearchParams(location.search).get("gen");  // ?gen=1234 opens at that moment
-load().then(() => (START !== null ? jump(+START) : render()));
+load().then(() => (START !== null ? jump(+START) : render())).then(() => padCmdShow());
 setInterval(() => { if (!playing) render(); }, 1000);
 setInterval(() => load().then(renderMarks), POLL_MS);
 
@@ -1638,9 +1638,16 @@ setInterval(evoTick, 200);
 function padCmdShow() {                                    // the command to paste, as you draw: at x,y (the board's taps move it)
   if (!$("padcmd")) return;
   const n = padOffsets().length, x = +$("labx").value || 0, y = +$("laby").value || 0;
-  $("padcmd").textContent = n && S ? labCmd("own", x, y) : "Draw something first.";
+  // a shape word, as drawn (snowflake, heart, ...): its word, which the bot knows; else each cell. Before the board
+  // has loaded, cells can't wrap round it: the bot's own size (128x72) does
+  const key = JSON.stringify(padOffsets());
+  const word = ["snowflake", "star", "heart", "smiley", "tree", "ring", "cross"].find((k) => JSON.stringify(LAB_PATTERNS[k]) === key);
+  const w = S ? S.w : 128, h = S ? S.h : 72;
+  $("padcmd").textContent = !n ? "Draw something first." : word ? `${word} ${x},${y}`
+    : "cells " + padOffsets().map(([dx, dy]) => `${(x + dx) % w},${(y + dy) % h}`).join(" ");
   $("padat").textContent = n ? `it lands with its top-left at ${x},${y}: tap the board above to move it` : "";
-  $("padcopy").disabled = $("padtest").disabled = !n || !S;
+  $("padcopy").disabled = !n;
+  $("padtest").disabled = !n || !S;
 }
 function padStop() { if (padTimer) { clearInterval(padTimer); padTimer = null; } $("padplay").textContent = "▶ Watch it on its own"; padShow = padDraw; padPaint(); }
 function padLoad(cells) {
