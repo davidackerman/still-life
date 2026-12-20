@@ -81,6 +81,8 @@ MAX_CELLS = 25
 SHAPES = ("snowflake", "star", "heart", "smiley", "tree", "ring", "cross")  # shape words (Dec 19), life.PATTERNS
 _SHAPE_ALT = r"snowflake|star|heart|smiley|tree|ring|cross"
 _SHAPES_PLURAL_RE = re.compile(rf"\b({_SHAPE_ALT})s\b", re.IGNORECASE | re.ASCII)  # "hearts": a heart
+# a place written with its letters (Dec 19: "Block x31, y48 Pink" landed somewhere else)
+_XY_RE = re.compile(r"\bx\s*[:=]?\s*([0-9]+)\s*[,;]?\s*(?:and\s+)?y\s*[:=]?\s*([0-9]+)\b", re.IGNORECASE | re.ASCII)
 # emoji people type for a shape word: read as the word (parse)
 EMOJI = {"❄": "snowflake", "⭐": "star", "🌟": "star", "★": "star", "❤": "heart", "♥": "heart", "💙": "heart",
          "🩵": "heart", "💜": "heart", "🙂": "smiley", "😊": "smiley", "😀": "smiley", "☺": "smiley", "🌲": "tree",
@@ -280,6 +282,7 @@ def parse(comment_id: str, text: str, shape=(life.H, life.W)) -> Command:
     """The command a comment injects. Never fails: falls back to a random patch."""
     text = "".join(f" {EMOJI[ch]} " if ch in EMOJI else ch for ch in text)  # "❄️ 40,20": a snowflake
     text = _SHAPES_PLURAL_RE.sub(r"\1", text)
+    text = _XY_RE.sub(r"\1,\2", text)  # "x31, y48", "x=31 y=48", "x: 31 y: 48": the place 31,48
     delay, m = 0, _DELAY_RE.search(text)
     words = text
     if m:  # the time comes out first, so its number is never read as a coordinate

@@ -148,9 +148,10 @@ def test_streams_with_sound_to_a_file(state_dir, tmp_path):
     assert "audio,48000" in probe and "video" in probe
 
 
-def test_rewinds_run_at_the_hour_and_half_hour():
-    assert stream.rewind_slot(LAUNCH + 1800 + 5) == LAUNCH + 1800  # LAUNCH is on the hour
-    assert stream.rewind_slot(LAUNCH + 1800 + stream.REWIND_S + 1) is None
+def test_rewinds_run_every_cycle():
+    at = LAUNCH + 5 * stream.REWIND_EVERY_S  # LAUNCH is on the hour
+    assert stream.rewind_slot(at + 5) == at
+    assert stream.rewind_slot(at + stream.REWIND_S + 1) is None
 
 
 def test_the_rewind_ends_on_the_live_board(state_dir):
@@ -364,7 +365,8 @@ def test_latest_moves_say_how_long_ago_they_came_in(state_dir):
 def test_the_rewind_is_counted_down_and_the_graph_and_labels_follow_the_past(state_dir):
     slot = LAUNCH // stream.REWIND_EVERY_S * stream.REWIND_EVERY_S + stream.REWIND_EVERY_S
     assert stream.rewind_text(slot + 10) == "rewinding: the story so far"
-    assert stream.rewind_text(slot + 600) == "next rewind in 20:00"
+    left = stream.REWIND_EVERY_S - 100
+    assert stream.rewind_text(slot + 100) == f"next rewind in {left // 60}:{left % 60:02d}"
     assert stream.rewind_text(slot - 61) == "next rewind in 1:01"
     pts = [(0, 100), (50, 50), (50, 80), (100, 30)]  # a fall, a jump at 50, a fall
     assert stream.curve_until(pts, 25) == [(0, 100), (25, 75.0)]
@@ -1282,3 +1284,30 @@ def test_a_moves_label_says_where_it_came_from(state_dir):
     assert stream.source({"via": "zzz"}, snap) == " · from a Short" and stream.source({}, snap) == ""
     tag = stream.Screen._tag(snap, {"gen": 1, "command": "acorn 3,4", "cells": [[3, 4]], "via": "chat"}, 0.0)
     assert "acorn 3,4" in tag.text and "from chat" in tag.text
+
+
+def test_new_moves_stop_a_rewind_and_replay_at_once(state_dir):
+    now = LAUNCH + 3600 + 10  # 10 s into a rewind
+    old = stream.load(state_dir, now=now)
+    screen = stream.Screen(old)
+    screen.zoom = False
+    screen.tick(now, state_dir)
+    assert screen.rewind is not None
+    screen.swap(stream.load(state_dir, after_seq=0, now=now), now, state_dir)
+    assert screen.rewind is None and screen.replay is not None  # the moves are seen, not hidden behind the past
+
+
+def test_a_shape_showcase_plays_between_the_shows_and_a_move_ends_it(state_dir):
+    import commands
+    slot = stream.showcase_slot(LAUNCH + stream.REWIND_S + 8 + 1)
+    assert slot == LAUNCH + stream.REWIND_S + 8
+    assert stream.showcase_slot(LAUNCH + stream.REWIND_S + 8 + stream.SHOWCASE_S + 1) is None
+    now = slot + 5
+    old = stream.load(state_dir, now=now)
+    screen = stream.Screen(old)
+    screen.tick(now, state_dir)
+    s = screen.future
+    assert isinstance(s, stream.Showcase) and s.word in commands.SHAPES and s.u.generation > 0
+    assert screen.compose(now).size == (stream.SW, stream.SH)
+    screen.swap(stream.load(state_dir, after_seq=0, now=now), now, state_dir)
+    assert screen.future is None

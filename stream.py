@@ -83,21 +83,30 @@ CAM_W, CAM_H = 40, 22
 PLAY_SHARE = 0.6  # at most this share of the time goes to drawing the playing board
 # A rewind is known ahead (the log up to its slot), so a niced process draws its boards in
 # full (smoothing, glow) from PREBUILD_LEAD_S before it, into CACHE; the rewind plays them.
-PREBUILD_LEAD_S = 12 * 60
+PREBUILD_LEAD_S = 12 * 60  # (or less: the cycle, below, minus the rewind)
 CACHE = os.environ.get("STREAM_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "still-life-stream")
 PULL_S = 15  # how often to ask GitHub for a new commit (one small ls-remote; it pulls only then)
 STALL_S = 15  # no frame for this long (a bug, or ffmpeg stuck): exit, and the service restarts it
-REWIND_EVERY_S, REWIND_S = 30 * 60, 60.0  # at :00 and :30, a minute of the story so far
+# Dec 19, the owner: the stream was "pretty bland" (something moved ~5% of the time). The shows now come round every
+# SHOW_EVERY_MIN minutes (was 30): the rewind at the start of each cycle, the future half way, a shape showcase in
+# each gap between them.
+SHOW_EVERY_MIN = float(os.environ.get("SHOW_EVERY_MIN", "4"))
+REWIND_EVERY_S, REWIND_S = int(SHOW_EVERY_MIN * 60), 60.0  # a minute of the story so far
+PREBUILD_LEAD_S = min(PREBUILD_LEAD_S, REWIND_EVERY_S - REWIND_S)
 REWIND_LIT = 30  # generations a comment's cells stay white during the rewind
-REWIND_TAGS, REWIND_TAG_S = 10, 3.0  # during the rewind, the moves that changed the most get a label
+REWIND_TAGS, REWIND_TAG_S = 6, 5.0  # during the rewind, the moves that changed the most get a label
 # Its future if nobody comments, at :15 and :45 (between the rewinds): the board races
 # into the loop the forecast says it gets stuck in (to FUTURE_RACE of the way), the
 # loop plays (to FUTURE_LOOP), then it goes grey as it dies.
-FUTURE_AT_S, FUTURE_S = 15 * 60, 40.0
+FUTURE_AT_S, FUTURE_S = REWIND_EVERY_S // 2, 40.0
 FUTURE_RACE, FUTURE_LOOP, FUTURE_LOOP_GEN_S = 0.55, 0.85, 0.4
+# The shape showcase: a shape word (commands.SHAPES) on an empty board, in a color, playing out fast: "type heart".
+# Not the real board, and its banner says so. In the gaps after the rewind and after the future; a move ends it.
+SHOWCASE_S, SHOWCASE_GEN_S = 24.0, 0.12
+SHOWCASE_COLORS = ("cyan", "pink", "yellow", "purple", "orange", "blue", "red")
 REWIND_NEWS_S = 4.0  # ...and its banner says what was new (docs/changes.json) as it passes when it came
 # The instant replay of new moves: the board as it was, each move landing, the generations since.
-REPLAY_HOLD_S, REPLAY_LAND_S, REPLAY_GEN_S, REPLAY_MAX_S = 1.2, 1.8, 1.0, 12.0
+REPLAY_HOLD_S, REPLAY_LAND_S, REPLAY_GEN_S, REPLAY_MAX_S = 1.2, 3.5, 1.0, 16.0
 # In 3D the first ZOOM_MAX of them are replayed up close instead, one at a time in the order they landed, each in
 # a CAM_W x CAM_H window on it (the creature cam's size, where faces read): the moment before it, its landing,
 # ZOOM_GENS generations after. Any more land on the whole board after (in ZOOM_REST_S), as above. Only when they
@@ -127,6 +136,7 @@ LEGEND = [("glider_se", "glider", "x,y"),  # (its directions are on the live pag
           ("block", "block", "x,y"), ("blinker", "blinker", "x,y"),
           ("rpent", "rpent", "x,y"), ("acorn", "acorn", "x,y"), ("random", "random", "x,y"),
           (None, "cells", "x,y x,y …")]  # (pattern, what to type)
+NEW_TIPS_UNTIL = 1798329600  # the shape words and the drawing pad wear a blinking "NEW" until Dec 27, 2026
 TIP_SECONDS = 20  # the bottom line's tip changes this often (a different thing to try each time)
 DEMO_BOX, DEMO_CELL, DEMO_RATE = 9, 5, 4  # the legend's little films: 9 x 9 cells of 5 px, 4 generations a second
 MAIN_VIDEO = "oFWeLMe4bhI"  # universe #1; later universes keep their video in state.json
@@ -811,6 +821,60 @@ class Future:
         return None
 
 
+def showcase_slot(now: float) -> float | None:
+    """When the shape showcase running at `now` began, or None: SHOWCASE_S, a few seconds after the rewind and
+    after the future end (when the cycle is long enough for it)."""
+    for after in (REWIND_S, FUTURE_AT_S + FUTURE_S):
+        at = after + 8
+        if at + SHOWCASE_S > (FUTURE_AT_S if after == REWIND_S else REWIND_EVERY_S):
+            continue
+        slot = (now - at) // REWIND_EVERY_S * REWIND_EVERY_S + at
+        if now - slot < SHOWCASE_S:
+            return slot
+    return None
+
+
+class Showcase(Future):
+    """A shape word on an empty board, playing out fast (showcase_slot): drawn like the future (self.future), with
+    its own banner. Its generations are its own, not the board's."""
+
+    def __init__(self, snap: Snapshot, start: float):
+        k = int(start // (REWIND_EVERY_S / 2))
+        self.word = commands.SHAPES[k % len(commands.SHAPES)]
+        self.color = SHOWCASE_COLORS[k % len(SHOWCASE_COLORS)]
+        self.start, self.launch, self.G = start, snap.launch, snap.gen_seconds
+        self.stuck, self.dies, self.stuck_now, self.race = None, None, False, 1.0
+        self.u = copy.deepcopy(snap.u)
+        h, w = snap.u.grid.shape
+        offs = life.PATTERNS[self.word]
+        pw, ph = max(x for x, _ in offs) + 1, max(y for _, y in offs) + 1
+        self.u.grid = life.mask(life.place(offs, (w - pw) // 2, (h - ph) // 2, (h, w)), (h, w)).astype(np.uint8)
+        self.u.paint = self.u.grid * np.uint8(commands.COLORS.index(self.color) + 1)
+        self.u.phase, self.u.generation = ALIVE, 0
+        self.from_gen = self.to = 0
+        self.trail, self.frame = life.Trail(snap.u.grid.shape), 0
+        self.tags: list[Tag] = []
+
+    def done(self, now: float) -> bool:
+        return now >= self.start + SHOWCASE_S
+
+    def part(self, now: float) -> str:
+        return "race"
+
+    def advance(self, now: float, sound=None) -> None:
+        target = int(max(0.0, now - self.start - 2.0) / SHOWCASE_GEN_S)  # 2 s to see the shape first
+        moved = False
+        while self.u.generation < target:
+            before = self.u.grid
+            self.u.grid = life.step(before)
+            self.u.paint = life.paint_step(before, self.u.grid, self.u.paint)
+            self.u.generation += 1
+            moved = True
+        if moved:
+            self.frame += 1
+            self.trail.see(self.u.grid, self.frame, self.u.paint)
+
+
 class Rewind:
     """The story so far: the universe from its first cells to now in REWIND_S,
     replayed from the log with the bot's own rules (it ends on the live board)."""
@@ -1145,6 +1209,7 @@ class Screen:
         self.rewound_at: float | None = None  # the slot of the last rewind (one per slot)
         self.future: Future | None = None
         self.futured_at: float | None = None  # the slot of the last look at the future
+        self.showcased_at: float | None = None  # the slot of the last shape showcase
         self._chrome = None  # (key, the frame without the board), see compose
         self._demos: list[tuple] = []  # (x, y, film) of the legend's little films, placed by _legend
         self.look3d = LOOK == "3d"  # the board (and the legend's films) in blocks: board3d.py
@@ -1222,8 +1287,11 @@ class Screen:
             self._pending = None
         if moves:
             self._last_move = (now, [tuple(c) for c in moves[-1]["cells"]])
-        if self.future and moves:  # someone commented: that future is gone
+        if self.future and moves:  # someone commented: that future (or showcase) is gone
             self.future = None
+            self._changed(now)
+        if self.rewind and moves and same:  # and a rewind stops, so their replay plays now (rewinds are frequent)
+            self.rewind = None
             self._changed(now)
         if state_dir and same and moves and self.rewind is None and snap.u.phase != DIED:
             cam = self.cam(now)
@@ -1320,6 +1388,15 @@ class Screen:
                 log(f"future: gen {self.future.from_gen:,} to {self.future.to:,} if nobody comments")
             except Exception as e:  # noqa: BLE001 - not this time; the live board goes on
                 log(f"future failed: {e!r}")
+        sslot = showcase_slot(now)
+        if (state_dir and sslot is not None and self.future is None and self.rewind is None and self.replay is None
+                and self._pending is None and sslot != self.showcased_at and self.snap.u.phase != DIED):
+            self.showcased_at = sslot
+            try:
+                self.future = Showcase(self.snap, sslot)
+                log(f"showcase: {self.future.word} ({self.future.color})")
+            except Exception as e:  # noqa: BLE001
+                log(f"showcase failed: {e!r}")
         if self.future:
             self.future.advance(now)
             if self.future.done(now):
@@ -1983,6 +2060,12 @@ class Screen:
         """What the future shows: when it gets there, the loop, the day it dies."""
         f = self.future
         top = self._box(shape)[1]
+        if isinstance(f, Showcase):
+            line1 = f'TRY IT · type "{f.word} {f.color}" in the chat'
+            line2 = (f"what a {f.word} does on an empty board (not the live one) · step {f.u.generation} · "
+                     f"live again in {max(0, int(f.start + SHOWCASE_S - now))} s")
+            self._banner(d, shape, top + 18, line1, line2, (now - f.start) / SHOWCASE_S)
+            return
         at = lambda g: render._at(f.launch, g, f.G, "%a %b %d, %I:%M %p")  # noqa: E731  (the date: it can be days off)
         live = f"live again in {max(0, int(f.start + FUTURE_S - now))} s"
         part = f.part(now)
@@ -2120,7 +2203,7 @@ class Screen:
             d.text((x, y + 28), "(every minute while people play, else 3)", font=font("regular", 19), fill=MUTED, anchor="lt")
             y += 64
         if u.phase != DIED:  # the story so far, every half hour
-            text, extra = rewind_text(now), "  (every 30 min)"
+            text, extra = rewind_text(now), f"  (every {SHOW_EVERY_MIN:g} min)"
             d.text((x, y), text, font=font("regular", 22), fill=LIGHT, anchor="lt")
             tw = d.textlength(text, font=font("regular", 22))
             if tw + d.textlength(extra, font=font("regular", 19)) <= COL_W and not self.rewind:
@@ -2187,9 +2270,23 @@ class Screen:
             try_one = "type a shape: snowflake, heart, star, smiley, tree, ring, cross   ·   "
         else:
             try_one = "mix them: any shape + a place + a color, like glider 40,20 ne pink   ·   "
-        line = f"Type it in the chat (or comment on youtu.be/{snap.video})   ·   {try_one}or just say anything"
-        size = fit(d, line, "regular", 27, width, 18)
-        d.text((x, y + 54), line, font=font("regular", size), fill=LIGHT, anchor="lt")
+        lead = f"Type it in the chat (or comment on youtu.be/{snap.video})   ·   "
+        new = "NEW" if tip in (1, 2) and u.phase != DIED and time.time() < NEW_TIPS_UNTIL else ""
+        line = lead + (new + "  " if new else "") + (try_one.rstrip(" ·") if new else try_one + "or just say anything")
+        size = fit(d, line, "bold" if new else "regular", 27, width, 18)
+        f = font("regular", size)
+        if not new:
+            d.text((x, y + 54), line, font=f, fill=LIGHT, anchor="lt")
+        else:  # a "NEW" badge that blinks (the chrome is drawn once a second: on one second, dim the next)
+            d.text((x, y + 54), lead, font=f, fill=LIGHT, anchor="lt")
+            bx = x + d.textlength(lead, font=f)
+            fb = font("bold", size)
+            bw = d.textlength(new, font=fb)
+            on = int(time.time()) % 2 == 0
+            d.rounded_rectangle((int(bx - 6), y + 50, int(bx + bw + 6), y + 56 + size + 2), radius=6,
+                                fill=(70, 200, 240) if on else (30, 60, 80))
+            d.text((bx, y + 54), new, font=fb, fill=(5, 6, 9) if on else LIGHT, anchor="lt")
+            d.text((bx + bw + 16, y + 54), try_one.rstrip(" ·"), font=fb, fill=(120, 225, 250), anchor="lt")
         self._legend(d, x, y + 98, width)
 
     def _legend(self, d, x, y, width) -> None:

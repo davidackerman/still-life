@@ -380,3 +380,11 @@ def test_shape_words_draw_their_shape_with_or_without_a_place():
     assert commands.parse("c1", "🎄").kind == "tree"
     assert commands.parse("c1", "heart 20,20 black").erase
     assert commands.parse("c1", "across the starry board").kind == "random"  # only the whole word
+
+
+def test_a_place_written_with_x_and_y_is_that_place():
+    assert commands.parse("c1", "Block x31, y48 Pink").desc == "block 31,48"
+    assert commands.parse("c1", "Acorn x10, y10 Orange").desc == "acorn 10,10"
+    assert commands.parse("c1", "glider x=5 y=7 ne").desc == "glider 5,7 ne"
+    assert commands.parse("c1", "heart X: 40 Y: 20").desc == "heart 40,20"
+    assert commands.parse("c1", "x31, y48 pink").cells[0] == (31, 48) or commands.parse("c1", "x31, y48 pink").desc.endswith("31,48")
