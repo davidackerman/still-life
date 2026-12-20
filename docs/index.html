@@ -51,33 +51,39 @@
     <span id="sync"></span>
   </div>
   <p id="forecast" class="forecast"></p>
-  <p class="drawcta"><a id="drawbtn" class="button drawbtn" href="#draw">✏️ Draw your own shape</a>
-    <span class="muted">then paste it in the live chat: up to 25 cells, any shape you like</span></p>
+  <p class="drawcta"><a id="drawbtn" class="button drawbtn" href="#draw">✏️ Draw your own shape</a></p>
   <div id="lab" class="lab" aria-label="Try a move">
     <h2 class="labtitle">Try a move before you type it</h2>
-    <p class="labhint">Pick a pattern, tap a spot on the board (or type it), and see what it would do to the time left.
-      Then type it in the live chat or a comment to play it for real.</p>
-    <div class="labrow">
-      <select id="labpat" aria-label="Pattern"></select>
-      <label>x <input id="labx" type="number" min="0" max="127" value="40" inputmode="numeric"></label>
-      <label>y <input id="laby" type="number" min="0" max="71" value="20" inputmode="numeric"></label>
-      <button id="labtest" class="labbtn">Test it</button>
-      <button id="labbest" class="labbtn">Find a hero move and a villain move</button>
-    </div>
+    <p class="labhint">Pick a pattern, tap the board, see what it does. Then type it in the chat.</p>
     <div id="labdraw" class="labdraw" hidden>
-      <p class="labhint">Tap squares to draw your shape (up to 25 cells), then tap the board where its top-left corner goes.</p>
-      <div class="padpair">
-        <figure><canvas id="labpad" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto" aria-label="Drawing pad for your own shape"></canvas>
-          <figcaption class="muted">draw here</figcaption></figure>
-        <figure><canvas id="labevo" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto;cursor:default" aria-label="Your shape evolving on its own"></canvas>
-          <figcaption id="evocap" class="muted">what it does on its own</figcaption></figure>
-      </div>
+      <p class="labhint"><b>1</b> Draw (up to 25 squares) or start from a shape · <b>2</b> Copy · <b>3</b> paste it in the live chat</p>
       <div class="labrow">
         <span id="padshapes"></span>
         <button id="padclear" class="labbtn">Clear</button>
         <button id="padplay" class="labbtn" hidden>▶ Watch it on its own</button>
         <span id="padcount" class="padcount"></span>
       </div>
+      <div class="padpair">
+        <figure><canvas id="labpad" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto" aria-label="Drawing pad for your own shape"></canvas>
+          <figcaption class="muted">tap squares to draw (up to 25)</figcaption></figure>
+        <figure><canvas id="labevo" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto;cursor:default" aria-label="Your shape evolving on its own"></canvas>
+          <figcaption id="evocap" class="muted">what it does on its own</figcaption></figure>
+      </div>
+      <div id="padgo" class="padgo">
+        <code id="padcmd"></code>
+        <div class="labrow">
+          <button id="padcopy" class="labbtn padmain">📋 Copy and go to the live chat ↗</button>
+          <button id="padtest" class="labbtn">Test it on the board first</button>
+          <span class="muted" id="padat"></span>
+        </div>
+      </div>
+    </div>
+    <div class="labrow">
+      <select id="labpat" aria-label="Pattern"></select>
+      <label>x <input id="labx" type="number" min="0" max="127" value="40" inputmode="numeric"></label>
+      <label>y <input id="laby" type="number" min="0" max="71" value="20" inputmode="numeric"></label>
+      <button id="labtest" class="labbtn">Test it</button>
+      <button id="labbest" class="labbtn">Find a hero move and a villain move</button>
     </div>
     <p id="labout" class="labout" aria-live="polite"></p>
     <div id="labfound" class="labfound"></div>
@@ -137,6 +143,9 @@
   .labhint, .labnote { margin: 4px 0; color: var(--muted); font-size: .92em; }
   .labrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .labrow input { width: 4.2em; }
+  .padgo { margin: 8px 0; }
+  .padgo code { display: block; white-space: normal; word-break: break-word; margin-bottom: 6px; }
+  .labbtn.padmain { background: #2a7fb8; color: #fff; border-color: #2a7fb8; font-weight: 600; }
   .padpair { display: flex; flex-wrap: wrap; gap: 14px; }
   .padpair figure { margin: 0; }
   .drawcta { margin: 10px 0 4px; }
@@ -164,6 +173,7 @@
 <script>
 "use strict";
 const VIDEO_URL = "https://www.youtube.com/watch?v=oFWeLMe4bhI";
+const LIVE_URL = "https://www.youtube.com/channel/UCh9o5dGhiczNcq29QsRZ6pg/live";
 // ?base=... lets a local copy of the page read a test state directory.
 const BASE = new URLSearchParams(location.search).get("base")
   || "https://raw.githubusercontent.com/davidackerman/still-life/main/state/";
@@ -1579,6 +1589,7 @@ function padPaint() {
   const n = padOffsets().length;
   if (padShow === padDraw && !labBusy) { $("labout").textContent = ""; $("labfound").replaceChildren(); }
   $("padcount").textContent = `${n} / ${PAD_MAX} cells`;
+  padCmdShow();
   $("padcount").classList.toggle("over", n > PAD_MAX);
 }
 // what the drawing does on its own, always playing beside the pad: an empty 29x29 world (no wrapping), the drawing
@@ -1624,6 +1635,13 @@ function evoTick() {
   $("evocap").textContent = offs.length ? `on its own: step ${evoGen}, ${n} cells` : "draw something to watch it grow";
 }
 setInterval(evoTick, 200);
+function padCmdShow() {                                    // the command to paste, as you draw: at x,y (the board's taps move it)
+  if (!$("padcmd")) return;
+  const n = padOffsets().length, x = +$("labx").value || 0, y = +$("laby").value || 0;
+  $("padcmd").textContent = n && S ? labCmd("own", x, y) : "Draw something first.";
+  $("padat").textContent = n ? `it lands with its top-left at ${x},${y}: tap the board above to move it` : "";
+  $("padcopy").disabled = $("padtest").disabled = !n || !S;
+}
 function padStop() { if (padTimer) { clearInterval(padTimer); padTimer = null; } $("padplay").textContent = "▶ Watch it on its own"; padShow = padDraw; padPaint(); }
 function padLoad(cells) {
   padStop(); padDraw = new Uint8Array(PAD * PAD);
@@ -1637,7 +1655,15 @@ function padLoad(cells) {
 {
   let painting = null;
   const at = (e) => { const r = $("labpad").getBoundingClientRect(); return [Math.floor((e.clientX - r.left) / r.width * PAD), Math.floor((e.clientY - r.top) / r.height * PAD)]; };
-  const put = (e) => { const [x, y] = at(e); if (x >= 0 && y >= 0 && x < PAD && y < PAD) { padDraw[y * PAD + x] = painting; padShow = padDraw; padPaint(); } };
+  const put = (e) => {
+    const [x, y] = at(e);
+    if (x < 0 || y < 0 || x >= PAD || y >= PAD || padDraw[y * PAD + x] === painting) return;
+    if (painting && padDraw.reduce((a, b) => a + b, 0) >= PAD_MAX) {  // the bot takes 25: no more squares than that
+      $("padcount").textContent = `${PAD_MAX} is the most: tap a square to remove it`; $("padcount").classList.add("over");
+      return;
+    }
+    padDraw[y * PAD + x] = painting; padShow = padDraw; padPaint();
+  };
   $("labpad").addEventListener("pointerdown", (e) => {
     padStop(); const [x, y] = at(e); if (x < 0 || y < 0 || x >= PAD || y >= PAD) return;
     painting = padDraw[y * PAD + x] ? 0 : 1; put(e); $("labpad").setPointerCapture(e.pointerId);
@@ -1649,6 +1675,15 @@ function padLoad(cells) {
     b.addEventListener("click", () => padLoad(LAB_PATTERNS[k])); $("padshapes").appendChild(b);
   }
   $("padclear").addEventListener("click", () => padLoad(null));
+  for (const id of ["labx", "laby"]) $(id).addEventListener("input", padCmdShow);
+  $("padcopy").addEventListener("click", () => {             // copy it, then the live chat in a new tab: paste it there
+    const cmd = $("padcmd").textContent, go = () => window.open(LIVE_URL, "_blank", "noopener");
+    Stats.track("padcopy");
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cmd).then(go, go); else go();
+    $("padcopy").textContent = "Copied ✓ now paste it in the chat";
+    setTimeout(() => { $("padcopy").textContent = "📋 Copy and go to the live chat ↗"; }, 4000);
+  });
+  $("padtest").addEventListener("click", () => $("labtest").click());
   $("padplay").addEventListener("click", () => {             // on an empty board of its own (no wrapping), 3 generations a second
     if (padTimer) { padStop(); return; }
     let g = padDraw.slice();
@@ -1746,7 +1781,7 @@ $("labtest").addEventListener("click", async () => {
   if (!S || labBusy) return;
   if (S.phase !== "ALIVE") { labNotAlive(); return; }
   const pat = $("labpat").value, x = Math.max(0, Math.min(S.w - 1, +$("labx").value | 0)), y = Math.max(0, Math.min(S.h - 1, +$("laby").value | 0));
-  $("labx").value = x; $("laby").value = y;
+  $("labx").value = x; $("laby").value = y; padCmdShow();
   if (pat === "own") {
     const n = padOffsets().length;
     if (!n || n > PAD_MAX) { $("labfound").replaceChildren(); $("labout").textContent = n ? `That's ${n} cells: the bot takes up to ${PAD_MAX}.` : "Draw a shape first."; return; }
@@ -1812,6 +1847,7 @@ canvas.addEventListener("click", (e) => {                 // tap the board: that
   const r = canvas.getBoundingClientRect();
   $("labx").value = Math.max(0, Math.min(S.w - 1, Math.floor((e.clientX - r.left) / r.width * S.w)));
   $("laby").value = Math.max(0, Math.min(S.h - 1, Math.floor((e.clientY - r.top) / r.height * S.h)));
+  padCmdShow();
   $("labtest").click();
 });
 </script>
