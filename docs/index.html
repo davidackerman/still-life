@@ -51,6 +51,8 @@
     <span id="sync"></span>
   </div>
   <p id="forecast" class="forecast"></p>
+  <p class="drawcta"><a id="drawbtn" class="button drawbtn" href="#draw">✏️ Draw your own shape</a>
+    <span class="muted">then paste it in the live chat: up to 25 cells, any shape you like</span></p>
   <div id="lab" class="lab" aria-label="Try a move">
     <h2 class="labtitle">Try a move before you type it</h2>
     <p class="labhint">Pick a pattern, tap a spot on the board (or type it), and see what it would do to the time left.
@@ -64,11 +66,16 @@
     </div>
     <div id="labdraw" class="labdraw" hidden>
       <p class="labhint">Tap squares to draw your shape (up to 25 cells), then tap the board where its top-left corner goes.</p>
-      <canvas id="labpad" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto" aria-label="Drawing pad for your own shape"></canvas>
+      <div class="padpair">
+        <figure><canvas id="labpad" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto" aria-label="Drawing pad for your own shape"></canvas>
+          <figcaption class="muted">draw here</figcaption></figure>
+        <figure><canvas id="labevo" class="labpad" width="390" height="390" style="width:min(100%,260px);height:auto;cursor:default" aria-label="Your shape evolving on its own"></canvas>
+          <figcaption id="evocap" class="muted">what it does on its own</figcaption></figure>
+      </div>
       <div class="labrow">
         <span id="padshapes"></span>
         <button id="padclear" class="labbtn">Clear</button>
-        <button id="padplay" class="labbtn">▶ Watch it on its own</button>
+        <button id="padplay" class="labbtn" hidden>▶ Watch it on its own</button>
         <span id="padcount" class="padcount"></span>
       </div>
     </div>
@@ -130,6 +137,11 @@
   .labhint, .labnote { margin: 4px 0; color: var(--muted); font-size: .92em; }
   .labrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
   .labrow input { width: 4.2em; }
+  .padpair { display: flex; flex-wrap: wrap; gap: 14px; }
+  .padpair figure { margin: 0; }
+  .drawcta { margin: 10px 0 4px; }
+  .drawbtn { font-size: 1.25em; padding: 12px 22px; background: #2a7fb8; }
+  .drawcta .muted { display: inline-block; margin-left: 10px; }
   .labbtn { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule); background: var(--code); color: var(--fg); cursor: pointer; font: inherit; }
   .labbtn:disabled { opacity: .55; cursor: progress; }
   .labrow select, .labrow input { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); }
@@ -1569,6 +1581,49 @@ function padPaint() {
   $("padcount").textContent = `${n} / ${PAD_MAX} cells`;
   $("padcount").classList.toggle("over", n > PAD_MAX);
 }
+// what the drawing does on its own, always playing beside the pad: an empty 29x29 world (no wrapping), the drawing
+// in its middle, 5 generations a second; holds the end 2 s once it settles (or at 150), then starts again
+const EVO = 29;
+let evoKey = "", evoG = null, evoGen = 0, evoSeen = new Set(), evoHold = 0, evoDone = false;
+function evoStep(g) {
+  const n = new Uint8Array(EVO * EVO);
+  for (let y = 0; y < EVO; y++) for (let x = 0; x < EVO; x++) {
+    let k = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const yy = y + dy, xx = x + dx;
+      if ((dx || dy) && yy >= 0 && xx >= 0 && yy < EVO && xx < EVO) k += g[yy * EVO + xx];
+    }
+    n[y * EVO + x] = k === 3 || (k === 2 && g[y * EVO + x]) ? 1 : 0;
+  }
+  return n;
+}
+function evoTick() {
+  const cv = $("labevo");
+  if (!cv || $("labdraw").hidden) return;
+  const offs = padOffsets(), key = JSON.stringify(offs);
+  if (key !== evoKey || evoG === null || (evoDone && evoHold === 0)) {  // a new drawing, or the end held: from the top
+    evoKey = key; evoG = new Uint8Array(EVO * EVO); evoGen = 0; evoSeen = new Set(); evoHold = 4; evoDone = false;
+    if (offs.length) {
+      const w = Math.max(...offs.map((d) => d[0])) + 1, h = Math.max(...offs.map((d) => d[1])) + 1;
+      const ox = (EVO - w) >> 1, oy = (EVO - h) >> 1;
+      for (const [x, y] of offs) evoG[(oy + y) * EVO + ox + x] = 1;
+    }
+  } else if (evoHold > 0) evoHold--;
+  else {
+    const h = evoG.join("");
+    if (evoSeen.has(h) || evoGen >= 150) { evoDone = true; evoHold = 10; }  // settled (or long enough): held 2 s
+    else { evoSeen.add(h); evoG = evoStep(evoG); evoGen++; }
+  }
+  const g = cv.getContext("2d"), s = cv.width / EVO;
+  g.fillStyle = "#0e1018"; g.fillRect(0, 0, cv.width, cv.height);
+  let n = 0;
+  for (let i = 0; i < EVO * EVO; i++) {
+    if (!evoG[i]) continue;
+    n++; g.fillStyle = "#46dcf0"; g.fillRect((i % EVO) * s + 0.5, Math.floor(i / EVO) * s + 0.5, s - 1, s - 1);
+  }
+  $("evocap").textContent = offs.length ? `on its own: step ${evoGen}, ${n} cells` : "draw something to watch it grow";
+}
+setInterval(evoTick, 200);
 function padStop() { if (padTimer) { clearInterval(padTimer); padTimer = null; } $("padplay").textContent = "▶ Watch it on its own"; padShow = padDraw; padPaint(); }
 function padLoad(cells) {
   padStop(); padDraw = new Uint8Array(PAD * PAD);
@@ -1612,6 +1667,12 @@ function padLoad(cells) {
     }, 333);
   });
   $("labpat").addEventListener("change", () => { $("labdraw").hidden = $("labpat").value !== "own"; labMark.hidden = true; });
+  const openDraw = () => {                                  // the big button (and links to #draw): the pad, open and in view
+    $("labpat").value = "own"; $("labpat").dispatchEvent(new Event("change"));
+    $("labdraw").scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  $("drawbtn").addEventListener("click", (e) => { e.preventDefault(); history.replaceState(null, "", "#draw"); openDraw(); });
+  if (location.hash === "#draw") setTimeout(openDraw, 0);
   setTimeout(() => padLoad(LAB_PATTERNS.snowflake), 0);  // (after labBusy, below, exists)
 }
 const labCmd = (pat, x, y) => (pat === "own" ? "cells " + padOffsets().map(([dx, dy]) => `${(x + dx) % S.w},${(y + dy) % S.h}`).join(" ")
