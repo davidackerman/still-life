@@ -158,8 +158,12 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
         if r["authors"].get(p["author"], 0) >= REPLY_PER_AUTHOR:
             r["done"][p["comment"]] = now  # enough for this person today: let it go
             continue
-        text = render.reply_text(p, fate, world.launch_time, world.gen_seconds, world.universe.flatline_gens,
-                                 variant=int(p["comment"][:8], 16))
+        if p["first"] and not r["authors"].get(p["author"]):  # new here: what this is, in plain words
+            text = render.first_reply(p, world.universe, world.forecast, world.launch_time, world.gen_seconds,
+                                      engine.FORECAST_GENS)
+        else:
+            text = render.reply_text(p, fate, world.launch_time, world.gen_seconds, world.universe.flatline_gens,
+                                     variant=int(p["comment"][:8], 16))
         new = {}
         out = _post(world, "reply_comment", now, lambda: new.setdefault(
             "id", yt.reply_to_comment(found[p["comment"]].id, text, headroom=REPLY_HEADROOM)), events)

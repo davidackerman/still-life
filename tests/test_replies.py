@@ -69,7 +69,65 @@ class ReplyYT:
         return f"msg{len(self.messages)}"
 
 
-def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did():
+def played_before(monkeypatch):
+    """Every player counts as a regular: they get the detailed reply, not first_reply."""
+    note = replies.note
+    monkeypatch.setattr(replies, "note", lambda w, q, ev, eff, first, *a: note(w, q, ev, eff, False, *a))
+
+
+def test_a_first_move_gets_a_plain_reply_that_explains_the_game():
+    w, yt = world(), ReplyYT([player("c1", "u1", "my secret words"), player("c2", "u2", "glider 64,71 nw")])
+    engine.tick(w, LAUNCH + 600, yt, flags=ON)
+    assert len(yt.replies) == 2
+    for _, text, _ in yt.replies:
+        assert text.startswith(f"{render.REPLY_MARK} Your comment just changed a live world that runs on YouTube comments! It added ")
+        assert "secret" not in text and "64,71" not in text and "http" not in text and "→" not in text
+        assert "It now dies " in text and text.endswith("Comment again to try to save it.")
+    assert sum("your glider" in t for _, t, _ in yt.replies) == 1
+    yt.comments.append(player("c3", "u2", "glider 20,20 se", LAUNCH + 700))
+    engine.tick(w, LAUNCH + 900, yt, flags=ON)
+    assert "glider 20,20 se" in yt.replies[-1][1] and " → " in yt.replies[-1][1]  # from then on, the details
+
+
+def test_first_reply_wording():
+    u = world().universe
+    u.generation = 100
+    rec = {"gen": 100, "command": "random 5x5 at 30,1", "move": "random 5x5 at 30,1", "changed": True,
+           "eff": {"gen": 100, "before": 2000, "after": 2000 - 27 * 30, "horizon": 30000}}
+    fc = {"stuck_gen": 1190}
+
+    def say(rec=rec, fc=fc, **eff):
+        return render.first_reply({**rec, "eff": {**rec["eff"], **eff}}, u, fc, LAUNCH, 120)
+    dies = render.when_at(LAUNCH, 1190 + u.flatline_gens, 120, 100)
+    assert say() == ("🤖 Your comment just changed a live world that runs on YouTube comments! It added a few cells, and "
+                     f"they cost the world 1 day 3 hours 😬 It now dies {dies} unless another comment changes that. "
+                     "Comment again to try to save it.")
+    assert "and they gave the world 1 day more 🎉 It now" in say(after=2720)
+    assert "but they didn't change how long the world has left. It now" in say(after=2000)
+    assert "gave the world a lot more time 🎉" in say(after=None)
+    assert "cost the world a lot of time 😬" in say(before=None)
+    both = say(before=None, after=None, fc={"stuck_gen": None})
+    assert "It added a few cells. If nobody else comments, it lives at least 42 more days. Comment again to change that." in both
+    eraser = {**rec, "command": "block 1,1", "erase": True, "killed": 1}
+    assert "It erased 1 cell, and that cost the world 1 day 3 hours" in say(eraser)
+    assert "It added your snowflake, and that cost" in say({**rec, "command": "snowflake 9,9"})
+    assert "This time it didn't change anything there. It now dies" in say({**rec, "changed": False})
+    u.phase, u.deadline_gen = "FLATLINING", 500
+    assert "It's stuck repeating itself now, and dies " in say()
+    u.phase = "CONTESTED"
+    assert "it lives if it's still changing " in say(fc={"death_gen": None})
+    assert "It now dies " in say(fc={"death_gen": 600})
+    u.phase = "DIED"
+    assert say().endswith("The world has died since.")
+
+
+def test_long_span():
+    assert [render.long_span(s) for s in (120, 3600, 86400, 90000, 2 * 86400 + 7200)] == [
+        "2 minutes", "1 hour", "1 day", "1 day 1 hour", "2 days 2 hours"]
+
+
+def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did(monkeypatch):
+    played_before(monkeypatch)
     w, yt = world(), ReplyYT([player("Ugx-raw-id", "UC-raw-author", "glider 64,71 nw")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(cid, text, headroom)] = yt.replies
@@ -86,7 +144,8 @@ def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did():
     assert "Ugx-raw-id" not in state and "UC-raw-author" not in state  # keyed ids only
 
 
-def test_free_text_is_never_quoted_and_says_it_became_a_random_patch():
+def test_free_text_is_never_quoted_and_says_it_became_a_random_patch(monkeypatch):
+    played_before(monkeypatch)
     w, yt = world(), ReplyYT([player("c1", "u1", "my secret words")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
@@ -113,7 +172,8 @@ def test_owner_and_status_comments_never_get_a_reply():
     assert yt.replies == []
 
 
-def test_the_bots_own_reply_is_never_read_back_as_a_move():
+def test_the_bots_own_reply_is_never_read_back_as_a_move(monkeypatch):
+    played_before(monkeypatch)
     w, yt = world(), ReplyYT([player("c1", "u1", "glider 64,71 nw")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
@@ -380,7 +440,8 @@ def test_effect_words():
     assert render.effect_words(None, False, 720, 120) == "didn't change the board"
 
 
-def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat():
+def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat(monkeypatch):
+    played_before(monkeypatch)
     w = world()
     yt = ReplyYT([player("c1", "u1", "45x35 blue")],
                  chat=[player("chat:m1", "UCv1", "12 7 pink", video=youtube.CHAT, name="@vw1")])

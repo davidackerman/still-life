@@ -419,6 +419,63 @@ def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatl
     return f"{_reply_body(rec, fate, launch_time, gen_seconds, flatline, variant)}\n{reply_links(rec['gen'])}"
 
 
+def long_span(secs: float) -> str:
+    """'1 day 3 hours', '14 hours', '45 minutes': a span in whole words, for someone new to the game."""
+    n = lambda k, word: f"{k} {word}{'s' * (k != 1)}"  # noqa: E731
+    d, rem = divmod(max(0, int(secs)), 86400)
+    h, m = rem // 3600, rem % 3600 // 60
+    if d:
+        return n(d, "day") + (f" {n(h, 'hour')}" if h else "")
+    return n(h, "hour") if h else n(m, "minute")
+
+
+def first_reply(rec: dict, u: Universe, forecast: dict | None, launch_time: float,
+                gen_seconds: int = GEN_SECONDS, horizon: int = 30000) -> str:
+    """The reply to someone's very first move (Dec 22: "What", answered a viewer to the detailed one). They may not
+    know there is a game, so it says what this is, what their comment did and what to do next: no coordinates,
+    no before → after, no links. Like reply_text, never the comment's own words."""
+    eff, f = rec.get("eff"), forecast or {}
+    if not rec["changed"]:
+        did = "landed in a live world that runs on YouTube comments! This time it didn't change anything there."
+    else:
+        shape = rec["command"].split(" ", 1)[0]
+        if rec.get("erase"):
+            k = rec.get("killed", 0)
+            what, it = f"It erased {k} cell{'s' * (k != 1)}", "that"
+        elif shape in ("glider", *commands.SHAPES) or shape in life.PATTERNS:
+            what, it = f"It added your {shape}", "that"
+        else:
+            what, it = "It added a few cells", "they"
+        gain = effect_gain(eff) if eff else 0
+        known = eff and eff["before"] is not None and eff["after"] is not None  # else there is no exact difference
+        span = long_span(abs(gain) * gen_seconds)
+        if gain > 0:
+            what += f", and {it} gave the world {span + ' more' if known else 'a lot more time'} 🎉"
+        elif gain < 0:
+            what += f", and {it} cost the world {span if known else 'a lot of time'} 😬"
+        elif known:
+            what += f", but {it} didn't change how long the world has left."
+        else:
+            what += "."
+        did = f"just changed a live world that runs on YouTube comments! {what}"
+    when = lambda gen: when_at(launch_time, gen, gen_seconds, u.generation)  # noqa: E731
+    again = "Comment again to try to save it."
+    if u.phase == DIED:
+        now, again = "The world has died since.", ""
+    elif u.phase == FLATLINING:
+        now = f"It's stuck repeating itself now, and dies {when(u.deadline_gen)} unless a comment breaks the loop."
+    elif u.phase == CONTESTED and f.get("death_gen") is None:
+        now = f"It was stuck repeating itself, but it's free for now: it lives if it's still changing {when(u.deadline_gen)}."
+        again = "Comment again to try to help it."
+    elif u.phase != CONTESTED and f.get("stuck_gen") is None:
+        days = (horizon + u.flatline_gens) * gen_seconds // 86400
+        now, again = f"If nobody else comments, it lives at least {days} more days.", "Comment again to change that."
+    else:
+        end = f["death_gen"] if u.phase == CONTESTED else f["stuck_gen"] + u.flatline_gens
+        now = f"It now dies {when(end)} unless another comment changes that."
+    return f"{REPLY_MARK} Your comment {did} {now} {again}".rstrip()
+
+
 def ask_reply(fate: str, paste: str | None) -> str:
     """The answer under a comment that asked what to play ("help", commands.asks): the move just tested to give it
     the most time (savemove.line), or, when nothing tried was sure to, that any move is a gamble. Then where to
