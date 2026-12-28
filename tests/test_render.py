@@ -79,9 +79,9 @@ def test_thumbnail_headlines():
 
 def test_pinned_status_lines():
     u = acorn()
-    assert render.pinned_status(u, stuck_gen=1855) == "🟢 ALIVE · this video dies in ~3 days if nobody comments"
+    assert render.pinned_status(u, stuck_gen=1855) == "🟢 ALIVE · this little world dies in ~3 days if nobody comments 💙"
     u.advance_to(1855)
-    assert render.pinned_status(u).startswith("🔴 FLATLINING · stuck in a loop: this video dies in ~1 day")
+    assert render.pinned_status(u).startswith("🔴 FLATLINING · this little world is stuck in a loop: it dies in ~1 day")
     u.advance_to(2575 - 100)
     assert "dies in ~3 hours unless a comment breaks it" in render.pinned_status(u)
 
@@ -158,6 +158,6 @@ def test_a_broken_loop_says_how_long_it_lasts_if_nobody_comments():
     assert render.headline(u, stuck_gen=stuck, launch_time=1800000000) == (
         "A COMMENT BROKE THE LOOP", "if nobody comments, it dies Tue Jan 19, 4:04 PM ET")
     assert render.pinned_status(u, stuck_gen=stuck) == (
-        "🟡 A COMMENT BROKE THE LOOP · this video now dies in ~1 day if nobody comments")
+        "🟡 A COMMENT BROKE THE LOOP · this little world now dies in ~1 day if nobody comments")
     # (without a forecast: the old wording)
     assert render.title(u) == "This video might die in 45m: a comment broke the loop · live title"

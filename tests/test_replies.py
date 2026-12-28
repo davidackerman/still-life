@@ -479,8 +479,8 @@ def test_help_lands_nothing_and_is_answered_with_a_move_just_tested(monkeypatch)
     assert [e for e in ev if e["type"] == "tick"][0]["rejected"] == {"asked": 1}
     [(cid, text, _)] = yt.replies
     assert cid == "Ugx-help" and text.startswith(render.REPLY_MARK + " If nobody else comments, it ")
-    assert "Paste this by Fri 4:10 AM ET to give it more time: glider 88,12 se (adds about 3 days if nobody else " \
-           "comments first; tested Fri 3:10 AM ET). After that, test a fresh one on the live page: " in text
+    assert "Want to save it? Comment: glider 88,12 se (adds about 3 days if you send it by Fri 4:10 AM ET " \
+           "and nobody else comments first). After that, test a fresh one on the live page: " in text
     assert text.endswith(render.LIVE_ADDRESS) and "what should I type" not in text and len(calls) == 1
     engine.tick(w, LAUNCH + 900, yt, flags=ON)
     assert len(yt.replies) == 1  # never twice

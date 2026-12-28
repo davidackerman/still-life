@@ -131,14 +131,15 @@ comment, with that phrase), remembers its ID, leaves it out of the game, and
 from then on rewrites it:
 
 ```
-🟢 ALIVE · this video dies in ~9 days if nobody comments
+🟢 ALIVE · this little world dies in ~9 days if nobody comments 💙
 The video is the explainer. The universe itself lives in this video's thumbnail and on the live page (link at the bottom), and the title counts down to its death. Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).
 
 Latest moves:
 • gen 220: glider 16,61 sw
 • gen 166: glider 64,71 nw
 
-Try one: rpent 39,6 (a quiet corner right now) · or just say anything
+👉 Want to join in? Comment: rpent 39,6 (a quiet corner right now)
+💬 Or just say anything: it lands in the world too. I'll usually reply with what yours did 🤖
 Rewind every move: davidackerman.github.io/still-life
 ```
 

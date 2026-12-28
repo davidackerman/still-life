@@ -209,9 +209,9 @@ def test_owner_status_comment_is_found_and_not_played():
     assert w.pinned_id == "Ugpin"
     assert [e["command"] for e in ev if e["type"] == "injection"] == ["glider 10,10 se"]  # the status comment adds nothing
     cid, text = yt.updates[-1]
-    assert cid == "Ugpin" and text.startswith("🟢 ALIVE · this video dies in ~")
+    assert cid == "Ugpin" and text.startswith("🟢 ALIVE · this little world dies in ~")
     assert "The video is the explainer." in text and "• Fri 3:00 AM ET · gen 0: glider 10,10 se" in text
-    assert "Try one: " in text and "davidackerman.github.io/still-life" in text
+    assert "Want to join in? Comment: " in text and "davidackerman.github.io/still-life" in text
     assert "📺 Watch it live, 24/7, with sound, and see your comment land: https://www.youtube.com/channel/" in text
 
 

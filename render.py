@@ -637,11 +637,11 @@ def pinned_status(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | 
     if u.phase == DIED:
         return f"{EMOJI[DIED]} DIED at generation {u.died_gen:,}: its universe got stuck in a loop"
     if u.phase == FLATLINING:
-        return (f"{EMOJI[FLATLINING]} FLATLINING · stuck in a loop: this video dies in "
+        return (f"{EMOJI[FLATLINING]} FLATLINING · this little world is stuck in a loop: it dies in "
                 f"{coarse_left(u.gens_left() * gen_seconds)} unless a comment breaks it")
     if u.phase == CONTESTED:
         if stuck_gen is not None:
-            return (f"{EMOJI[CONTESTED]} A COMMENT BROKE THE LOOP · this video now dies in "
+            return (f"{EMOJI[CONTESTED]} A COMMENT BROKE THE LOOP · this little world now dies in "
                     f"{coarse_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)} if nobody comments")
         return (f"{EMOJI[CONTESTED]} CONTESTED · a comment broke the loop. If it's still changing in "
                 f"{coarse_left(u.gens_left() * gen_seconds)}, it lives")
@@ -651,7 +651,7 @@ def pinned_status(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | 
         when = f"{(horizon_gens + u.flatline_gens) * gen_seconds // 86400}+ days"
     else:
         return f"{EMOJI[ALIVE]} ALIVE"
-    return f"{EMOJI[ALIVE]} ALIVE · this video dies in {when} if nobody comments"
+    return f"{EMOJI[ALIVE]} ALIVE · this little world dies in {when} if nobody comments 💙"
 
 
 DEMO_HOLD = 6  # generations a burst's film holds its first cells, and its last, so the loop reads
@@ -727,9 +727,9 @@ def suggestion(u: Universe) -> str:
 INTRO_MAIN = ("The video is the explainer. The universe itself lives in this video's thumbnail, on the 24/7 "
               "live stream and on the live page (links at the bottom), and the title counts down to its death. "
               "Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).")
-INTRO_EXTRA = ("This Short is a replay, but it is alive: every comment here adds cells to the live universe "
+INTRO_EXTRA = ("This Short is a replay, but its world is alive right now: every comment here adds cells to the live universe "
                "within minutes (up to 3 moves per person every 2 minutes; replies count too). Watch your move land on the 24/7 live "
-               "stream, the linked video's thumbnail or the live page below. If the universe dies, both videos die.")
+               "stream, the linked video's thumbnail or the live page below. If nobody comments, it dies.")
 
 
 LEADERS = 3  # names in each line of the leaderboard
@@ -796,14 +796,14 @@ GOAL_DATE = (2027, 1, 1)  # GOAL_2027: "Can it live to see 2027?" (Jan 1, 2027 i
 
 
 def goal_line(now: float, u: Universe) -> str | None:
-    """'🎆 Can it live to see 2027? 21 days to go.' (days by New York's calendar), or None once it is 2027
+    """'🎆 Can we keep it alive until 2027? 21 days to go!' (days by New York's calendar), or None once it is 2027
     there or the universe has died."""
     import datetime as dt
     from zoneinfo import ZoneInfo
     days = (dt.date(*GOAL_DATE) - dt.datetime.fromtimestamp(now, ZoneInfo(THUMB_TZ)).date()).days
     if days <= 0 or u.phase == DIED:
         return None
-    return f"🎆 Can it live to see 2027? {days} day{'s' * (days != 1)} to go."
+    return f"🎆 Can we keep it alive until 2027? {days} day{'s' * (days != 1)} to go!"
 
 
 def pinned_text(status: str, recent: list[str], suggest: str | None = None, link: bool = True,
@@ -814,21 +814,24 @@ def pinned_text(status: str, recent: list[str], suggest: str | None = None, link
     thumbnail show the universe; other videos (a Short) only feed it comments.
     `stamp` (when it was written) shows readers that it updates itself. `paste`:
     a tested move's line (savemove.line), in place of the quiet-corner suggestion.
-    `act_first` (PINNED_ORDER): the deadline, then what to type or paste, then the
+    `act_first` (PINNED_ORDER): the deadline, then what to type or paste, the stream, then the
     move log, and the explanation after them (the same lines, reordered). `goal`: a line
     right under the status (goal_line)."""
     first = f"{status} · updated {stamp}" if stamp else status
     if goal:
         first += "\n" + goal
-    act = (f"👉 {paste} · or just say anything" if paste else
-           f"Try one: {suggest} (a quiet corner right now) · or just say anything" if suggest else None)
+    act = (f"👉 {paste}" if paste else
+           f"👉 Want to join in? Comment: {suggest} (a quiet corner right now)" if suggest else None)
+    if act:  # "usually": the replies are capped (replies.REPLY_MAX a day)
+        act += "\n💬 Or just say anything: it lands in the world too. I'll usually reply with what yours did 🤖"
+    watch = f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}"
     intro = INTRO_MAIN if main else INTRO_EXTRA
     so_far = (f" · {counts[0]:,} comment{'s' * (counts[0] != 1)} so far, {counts[1]:,} today"
               if counts and counts[0] else "")  # every one read, including any skipped
     log = [f"Latest moves{so_far} (time it had left: before → after):"]
     log += [f"• {r}" for r in recent] or ["• none yet. Be the first!"]
     if act_first:
-        lines = [first] + ([act] if act else []) + [""] + log + [""]
+        lines = [first] + ([act] if act else []) + [watch, ""] + log + [""]
         if board:
             lines += board + [""]
         lines.append(intro)
@@ -837,7 +840,8 @@ def pinned_text(status: str, recent: list[str], suggest: str | None = None, link
         if board:  # who gave it the most life, and who took the most (every video and the live chat)
             lines += board + [""]
         lines += log + [""] + ([act] if act else [])
-    lines.append(f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}")
+    if not act_first:
+        lines.append(watch)
     lines.append(f"Test a move before you post it, or rewind every move: {LIVE_ADDRESS}" if link
                  else "Rewind every move: the address is at the end of the video.")
     return "\n".join(lines)

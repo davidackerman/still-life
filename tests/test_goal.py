@@ -17,9 +17,9 @@ def et(*a):
 
 def test_the_days_to_go_count_by_new_yorks_calendar():
     u = Universe(life.mask(life.centered("acorn")), flatline_gens())
-    assert render.goal_line(et(2026, 12, 11, 15, 0), u) == "🎆 Can it live to see 2027? 21 days to go."
-    assert render.goal_line(et(2026, 12, 11, 23, 59), u) == "🎆 Can it live to see 2027? 21 days to go."
-    assert render.goal_line(et(2026, 12, 31, 0, 1), u) == "🎆 Can it live to see 2027? 1 day to go."
+    assert render.goal_line(et(2026, 12, 11, 15, 0), u) == "🎆 Can we keep it alive until 2027? 21 days to go!"
+    assert render.goal_line(et(2026, 12, 11, 23, 59), u) == "🎆 Can we keep it alive until 2027? 21 days to go!"
+    assert render.goal_line(et(2026, 12, 31, 0, 1), u) == "🎆 Can we keep it alive until 2027? 1 day to go!"
     assert render.goal_line(et(2027, 1, 1, 0, 0), u) is None  # it made it (or not): no more countdown
     u.phase = DIED
     assert render.goal_line(et(2026, 12, 11, 15, 0), u) is None
@@ -50,12 +50,12 @@ def test_the_status_comments_carry_it_under_the_status_and_the_live_page_is_told
     yt = PinYT([owner])
     engine.tick(w, launch + 600, yt, flags={"goal_2027"})
     lines = yt.updates[-1].splitlines()
-    assert lines[0].startswith("🟢 ALIVE") and lines[1] == "🎆 Can it live to see 2027? 22 days to go."
+    assert lines[0].startswith("🟢 ALIVE") and lines[1] == "🎆 Can we keep it alive until 2027? 22 days to go!"
     assert w.to_state()[0]["display"]["goal_2027"] is True  # docs/index.html shows it only then
     for t in range(1200, 86400, 1800):
         engine.tick(w, launch + t, yt, flags={"goal_2027"})
     engine.tick(w, launch + 86400, yt, flags={"goal_2027"})  # the next day: the count is part of what it says
-    assert yt.updates[-1].splitlines()[1] == "🎆 Can it live to see 2027? 21 days to go."
+    assert yt.updates[-1].splitlines()[1] == "🎆 Can we keep it alive until 2027? 21 days to go!"
     w2, yt2 = engine.World(Universe(life.mask(life.centered("acorn")), flatline_gens()), launch, key=b"k" * 16), PinYT([owner])
     engine.tick(w2, launch + 600, yt2)  # off by default
     assert "2027" not in yt2.updates[-1] and "goal_2027" not in w2.to_state()[0]["display"]

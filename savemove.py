@@ -3,7 +3,7 @@
 The status comments suggest a move ("Try one: rpent 28,6 orange (a quiet corner right now)"). This
 tries candidates instead (gliders, acorns and rpents in the quiet corners and next to the action), each
 with the real injection and the real forecast, and suggests the one that gives the universe the most
-time if nobody else comments: "Paste this to give it more time: glider 88,12 se (adds about 2-3 days if
+time if nobody else comments: "Want to save it? Comment this to give it more time: glider 88,12 se (adds about 2-3 days if
 it lands within the hour and nobody else comments; tested Fri 3:14 PM ET, and it depends on when it
 lands)". The future of a Game of Life board turns on single cells, so the best few are tested again
 landing later in the hour, and the line claims only what held at every landing time tested. If no
@@ -189,14 +189,12 @@ def short_line(sm: dict | None, u: Universe, now: float, gen_seconds: int) -> st
 def line(sm: dict | None, u: Universe, now: float, launch_time: float, gen_seconds: int) -> str | None:
     """The status comment's line for a tested move, or None (no move added time, or it was tested on
     another board: then the quiet-corner suggestion). It names the last landing time tested as a deadline
-    ("Paste this by Tue 7:49 PM ET"), so a status comment that stays up for hours after it was written
+    ("if you send it by Tue 7:49 PM ET"), so a status comment that stays up for hours after it was written
     still claims only what was tested, and says where to test a fresh one after that (the live page's move
     lab; the address is the status comment's last line)."""
     if not sm or not sm.get("move") or not fresh(sm, u, now):
         return None
-    tested = render.clock(sm["at"], date=False)
     until = render.clock(sm["at"] + max(sm.get("offsets") or OFFSETS) * gen_seconds, date=False)
     verb = "breaks the loop and adds" if u.phase == FLATLINING else "adds"
-    return (f"Paste this by {until} to give it more time: {sm['move']} ({verb} "
-            f"{amount(sm['gains'], gen_seconds, sm['capped'])} if nobody else comments first; tested {tested}). "
-            "After that, test a fresh one on the live page")
+    return (f"Want to save it? Comment: {sm['move']} ({verb} {amount(sm['gains'], gen_seconds, sm['capped'])} "
+            f"if you send it by {until} and nobody else comments first). After that, test a fresh one on the live page")
