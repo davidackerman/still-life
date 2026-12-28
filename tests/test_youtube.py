@@ -424,3 +424,30 @@ def test_replies_after_the_bots_own_reply_are_marked_as_answers():
     marked = youtube.mark_answers([before, bot, after])
     assert [c.answers_bot for c in marked] == [False, False, True]
     assert youtube.mark_answers([before, after]) == [before, after]  # no bot reply in the thread: nothing marked
+
+
+class FiftyIds(FakeService):
+    """As YouTube: a list call with more than 50 ids fails (400 invalidFilters)."""
+
+    def list(self, **kw):
+        if len(kw.get("id", "").split(",")) > 50:
+            raise FakeHttpError(400, "invalidFilters")
+        if kw.get("part") == "statistics":
+            self.calls.append(("list", kw))
+            return Req(lambda: {"items": [{"id": i, "statistics": {"viewCount": "7"}} for i in kw["id"].split(",")]})
+        return super().list(**kw)
+
+
+def test_more_than_fifty_status_comments_are_read_fifty_at_a_time():
+    old = {f"pin{i}": thread(f"pin{i}", T0 - 90 * 86400) for i in range(120)}
+    svc = FiftyIds([[thread("new", T0)]], by_id=old)
+    y = yt(svc)
+    got = {c.id for c in y.fetch_comments(T0 - 3600, watch=list(old), now=T0)}
+    assert got == {"new", *old}  # the new comment is read, and no status comment is lost
+    assert [len(kw["id"].split(",")) for op, kw in svc.calls if "id" in kw] == [50, 50, 20]
+
+
+def test_view_counts_past_the_fiftieth_video():
+    svc = FiftyIds([])
+    y = yt(svc, extra=[f"S{i}" for i in range(60)])
+    assert y.view_counts() == {str(i): 7 for i in range(61)}

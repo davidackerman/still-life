@@ -184,6 +184,7 @@ class Quota:
 # --------------------------------------------------------------------------- client
 GRID_BEGIN = "\u2500\u2500 live universe \u2500\u2500"  # markers around the description grid
 GRID_END = "\u2500\u2500 end of universe \u2500\u2500"
+IDS_MAX = 50  # ids in one list call (a 51st fails the whole call)
 MAX_PAGES = 20
 
 
@@ -434,10 +435,10 @@ class YouTube:
             for item in self._threads(v, since):
                 found.setdefault(item["id"], (item, v))
         missing = [t for t in watch if t and t not in found]
-        if missing:
+        for i in range(0, len(missing), IDS_MAX):  # Dec 25: a 51st Short made this fail, and no comment was read
             self.quota.spend(COST["commentThreads.list"], critical=True)
             resp = self.service.commentThreads().list(
-                part="snippet,replies", id=",".join(missing), textFormat="plainText").execute()
+                part="snippet,replies", id=",".join(missing[i:i + IDS_MAX]), textFormat="plainText").execute()
             for item in resp.get("items", []):
                 vid = item["snippet"].get("videoId")
                 found.setdefault(item["id"], (item, self.videos.index(vid) if vid in self.videos else 0))
@@ -498,10 +499,12 @@ class YouTube:
     def view_counts(self) -> dict[str, int]:
         """Each configured video's view count, keyed by its index as a string (the
         status comments' slots: "0" the main video, "1".. the extras). One
-        videos.list call for all of them (it takes up to 50 ids)."""
-        self.quota.spend(COST["videos.list"])
-        resp = self.service.videos().list(part="statistics", id=",".join(self.videos[:50])).execute()
-        by_id = {it["id"]: int(it.get("statistics", {}).get("viewCount", 0)) for it in resp.get("items", [])}
+        videos.list call for every IDS_MAX of them."""
+        by_id = {}
+        for i in range(0, len(self.videos), IDS_MAX):
+            self.quota.spend(COST["videos.list"])
+            resp = self.service.videos().list(part="statistics", id=",".join(self.videos[i:i + IDS_MAX])).execute()
+            by_id |= {it["id"]: int(it.get("statistics", {}).get("viewCount", 0)) for it in resp.get("items", [])}
         return {str(i): by_id[v] for i, v in enumerate(self.videos) if v in by_id}
 
     def update_comment(self, comment_id: str, text: str, headroom: int = 0) -> None:
