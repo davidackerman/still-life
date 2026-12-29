@@ -651,7 +651,7 @@ def pinned_status(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | 
         when = f"{(horizon_gens + u.flatline_gens) * gen_seconds // 86400}+ days"
     else:
         return f"{EMOJI[ALIVE]} ALIVE"
-    return f"{EMOJI[ALIVE]} ALIVE · this little world dies in {when} if nobody comments 💙"
+    return f"{EMOJI[ALIVE]} ALIVE · this little world dies in {when} if nobody comments"
 
 
 DEMO_HOLD = 6  # generations a burst's film holds its first cells, and its last, so the loop reads

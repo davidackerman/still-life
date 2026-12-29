@@ -131,7 +131,7 @@ comment, with that phrase), remembers its ID, leaves it out of the game, and
 from then on rewrites it:
 
 ```
-🟢 ALIVE · this little world dies in ~9 days if nobody comments 💙
+🟢 ALIVE · this little world dies in ~9 days if nobody comments
 The video is the explainer. The universe itself lives in this video's thumbnail and on the live page (link at the bottom), and the title counts down to its death. Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).
 
 Latest moves:

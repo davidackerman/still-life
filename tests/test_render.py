@@ -79,7 +79,7 @@ def test_thumbnail_headlines():
 
 def test_pinned_status_lines():
     u = acorn()
-    assert render.pinned_status(u, stuck_gen=1855) == "🟢 ALIVE · this little world dies in ~3 days if nobody comments 💙"
+    assert render.pinned_status(u, stuck_gen=1855) == "🟢 ALIVE · this little world dies in ~3 days if nobody comments"
     u.advance_to(1855)
     assert render.pinned_status(u).startswith("🔴 FLATLINING · this little world is stuck in a loop: it dies in ~1 day")
     u.advance_to(2575 - 100)
