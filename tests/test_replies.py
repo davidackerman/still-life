@@ -262,10 +262,11 @@ def test_replies_are_capped_and_newcomers_come_first():
     ids = [cid for cid, _, _ in yt.replies]
     assert len(ids) == replies.REPLY_MAX == w.replies["comments"]  # the kept few went to newcomers who came later
     assert sum(cid.startswith("l") for cid in ids) == replies.REPLY_KEEP_FOR_NEW
-    w2, yt2 = world(), ReplyYT([player(f"m{i}", "same", f"block {4 * i},10", LAUNCH + 60 + 120 * i) for i in range(5)])
+    w2, yt2 = world(), ReplyYT([player(f"m{i}", "same", f"block {4 * i},10", LAUNCH + 60 + 120 * i)
+                              for i in range(replies.REPLY_PER_AUTHOR + 3)])
     for t in range(1200, 3000, 300):
         engine.tick(w2, LAUNCH + t, yt2, flags=ON)
-    assert len(yt2.replies) == replies.REPLY_PER_AUTHOR  # one person gets a couple a day, not one per move
+    assert len(yt2.replies) == replies.REPLY_PER_AUTHOR  # one person gets a few a day, not one per move
 
 
 def test_the_daily_counts_start_again_each_pacific_day():

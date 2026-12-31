@@ -28,7 +28,7 @@ import render
 
 REPLY_MAX = 12  # comment replies a (Pacific, as the quota) day
 REPLY_KEEP_FOR_NEW = 4  # of those, the last few only for people who never played before
-REPLY_PER_AUTHOR = 2  # replies a day to any one person (keyed)
+REPLY_PER_AUTHOR = 5  # replies a day to any one person (keyed)
 REPLY_PER_RUN = 3
 REPLY_PENDING_S = 6 * 3600  # a move not replied to by then is let go (its news is old)
 ASK_PENDING_S = 2 * 3600  # a "help" not answered by then is let go
