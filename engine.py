@@ -487,7 +487,7 @@ def is_status(c, known: set) -> bool:
 
 def is_bot_reply(c) -> bool:
     """One of the bot's own replies to a move (replies.py): never a move itself, though it names one."""
-    return c.by_owner and c.reply and c.text.lstrip().startswith(render.REPLY_MARK)
+    return c.by_owner and c.reply and c.text.lstrip().startswith(render.REPLY_MARKS)
 
 
 def _display(world: World, op: str, now: float, call, events: list[dict]) -> bool:
@@ -721,7 +721,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         if ev["type"] == "phase" and ev["reason"] == "survived_deadline":
             world.saves += 1
         if ev["type"] == "phase" and ev["reason"] == "survived_deadline" and world.contest_by:
-            line = (f"🫀 gen {ev['gen']:,}: SAVED, thanks to {world.contest_by['command']} "
+            line = (f"gen {ev['gen']:,}: SAVED, thanks to {world.contest_by['command']} "
                     f"(gen {world.contest_by['gen']:,})")
         elif burst and ev["type"] == "injection":
             line = None

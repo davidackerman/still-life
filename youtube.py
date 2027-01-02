@@ -233,7 +233,7 @@ def mark_answers(replies: list) -> list:
     import dataclasses
     import render
 
-    bot = [r.epoch for r in replies if r.by_owner and r.text.lstrip().startswith(render.REPLY_MARK)]
+    bot = [r.epoch for r in replies if r.by_owner and r.text.lstrip().startswith(render.REPLY_MARKS)]
     if not bot:
         return replies
     t0 = min(bot)

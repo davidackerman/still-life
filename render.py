@@ -267,7 +267,9 @@ PHASE_WORDS = {
     "survived_deadline": "saved: still changing when the countdown ran out",
     "deadline": "died",
 }
-EMOJI = {ALIVE: "🟢", FLATLINING: "🔴", CONTESTED: "🟡", DIED: "⚫"}
+# The status comments' first line: many viewers don't know that a comment does anything here, or what
+HOOK = ("Your comment does something here: it adds living cells to a tiny simulated world that's running live. "
+        "They can help it live longer or kill it sooner. Type anything!")
 
 
 def coarse_left(secs: float) -> str:
@@ -398,7 +400,8 @@ def fate_line(u: Universe, forecast: dict | None, launch_time: float, gen_second
     return f"Dies {end} if nobody else plays." if short else f"If nobody else comments, it now dies {end}."
 
 
-REPLY_MARK = "🤖"  # every reply and chat summary starts with it; the bot never reads its own replies as moves
+REPLY_MARK = "Bot:"  # every reply and chat summary starts with it; the bot never reads its own replies as moves
+REPLY_MARKS = (REPLY_MARK, "🤖")  # (the robot until Jan 1, 2027: its older replies are still up)
 # How a reply to a returning player ends, picked by the comment (so they don't all read the same: spam filters)
 REPLY_AGAIN = ("Comment again to try to save it.", "Got another move? Comment it.", "Comment again and see what happens.")
 # Said when the move was one the bot itself suggested and it cost time (replies.note's rec["suggested"])
@@ -441,37 +444,39 @@ def _shape(rec: dict) -> str | None:
     return shape if shape in ("glider", *commands.SHAPES) or shape in life.PATTERNS else None
 
 
-def _verdict(rec: dict, gen_seconds: int) -> str | None:
-    """What a move did to the time left: 'gave the world 1 day 3 hours more 🎉', 'cost the world 14 hours 😬',
+def _a(words: str) -> str:
+    """'a glider', 'an acorn'."""
+    return f"{'an' if words[0] in 'aeiou' else 'a'} {words}"
+
+
+def _verdict(rec: dict, gen_seconds: int, it: str = "it") -> str | None:
+    """What a move did to the time left: 'gave it 1 day 3 hours more to live.', 'cost it 14 hours of life.',
     '' (no change), or None when that isn't known."""
     eff = rec.get("eff")
     gain = effect_gain(eff) if eff else 0
     known = eff and eff["before"] is not None and eff["after"] is not None  # else there is no exact difference
     span = long_span(abs(gain) * gen_seconds)
     if gain > 0:
-        return f"gave the world {span + ' more' if known else 'a lot more time'} 🎉"
+        return f"gave {it} {span + ' more' if known else 'a lot more time'} to live."
     if gain < 0:
-        return f"cost the world {span if known else 'a lot of time'} 😬"
+        return f"cost {it} {span if known else 'a lot of time'}{' of life' if known else ''}."
     return "" if known else None
 
 
 def _did(rec: dict, gen_seconds: int) -> str:
-    """What a returning player's move did, in a sentence: 'Your glider cost the world 1 day 1 hour 😬'."""
+    """What a returning player's move did, in a sentence: 'Your comment added a glider to the live world, and that cost it 1 day 1 hour of life.'."""
     shape, k = _shape(rec), rec.get("killed", 0)
     tint = f"{color} " if (color := _paint(rec)) else ""
-    mine = f"Your {tint}{shape}" if shape and not rec.get("erase") else "Your comment"
     if not rec["changed"]:
-        if rec.get("erase"):
-            return "Your comment landed, but there was nothing alive there to erase."
-        return f"{mine} landed, but it didn't change anything this time."
+        return ("Your comment landed in the live world, but " +
+                ("there was nothing alive there to erase." if rec.get("erase") else "it didn't change anything this time."))
     verdict = _verdict(rec, gen_seconds)
-    what, it = ((f"{mine} erased {k} cell{'s' * (k != 1)}", "that") if rec.get("erase") else
-                (mine, None) if shape else (f"{mine} added a few {tint}cells", "they"))
+    what, it = ((f"erased {k} living cell{'s' * (k != 1)} in", "that") if rec.get("erase") else
+                (f"added {_a(tint + shape)} to", "that") if shape else (f"added a few {tint}cells to", "they"))
+    what = f"Your comment {what} the live world"
     if verdict:
-        return f"{what}, and {it} {verdict}" if it else f"{what} {verdict}"
-    if verdict is None:
-        return f"{what}." if it else f"{what} landed."
-    return f"{what if it else what + ' landed'}, but {it or 'it'} didn't change how long the world has left."
+        return f"{what}, and {it} {verdict}"
+    return f"{what}." if verdict is None else f"{what}, but {it} didn't change how long it has left."
 
 
 def _fate_now(u: Universe, f: dict, launch_time: float, gen_seconds: int, horizon: int, again: str) -> tuple[str, str]:
@@ -497,21 +502,23 @@ def first_reply(rec: dict, u: Universe, forecast: dict | None, launch_time: floa
     know there is a game, so it says what this is, what their comment did and what to do next: no coordinates,
     no before → after, no links. Like reply_text, never the comment's own words."""
     if not rec["changed"]:
-        did = "landed in a live world that runs on YouTube comments! This time it didn't change anything there."
+        did = ("Your comment landed in a tiny simulated world that YouTube comments change, but it didn't change anything there "
+               "this time.")
     else:
         if rec.get("erase"):
             k = rec.get("killed", 0)
-            what, it = f"It erased {k} cell{'s' * (k != 1)}", "that"
+            what, it = f"erased {k} living cell{'s' * (k != 1)}", "that"
         elif _shape(rec):
-            what, it = f"It added your {_shape(rec)}", "that"
+            what, it = f"added {_a(_shape(rec))}, made of living cells", "that"
         else:
-            what, it = "It added a few cells", "they"
-        verdict = _verdict(rec, gen_seconds)
+            what, it = "added a few living cells", "they"
+        verdict = _verdict(rec, gen_seconds, "the world")
         what += (f", and {it} {verdict}" if verdict else "." if verdict is None else
                  f", but {it} didn't change how long the world has left.")
-        did = f"just changed a live world that runs on YouTube comments! {what}"
+        did = ("Your comment just did something! This channel runs a tiny simulated world, live, and YouTube comments change it. "
+               f"Yours {what}")
     now, again = _fate_now(u, forecast or {}, launch_time, gen_seconds, horizon, "Comment again to try to save it.")
-    return f"{REPLY_MARK} Your comment {did} {now} {again}".rstrip()
+    return f"{REPLY_MARK} {did} {now} {again}".rstrip()
 
 
 def ask_reply(fate: str, paste: str | None) -> str:
@@ -575,7 +582,7 @@ def chat_item(r: dict, flatline: int, gen_seconds: int, addressed: bool, compact
 def chat_summaries(recs: list[dict], fate: str, flatline: int, gen_seconds: int, limit: int = 200,
                    most: int = 2) -> list[str]:
     """The live chat's messages for this run's chat moves, each mover addressed by @handle (`r["who"]`,
-    in memory only; None: told without a name): '🤖 @AwflWaffl your message became a random patch at
+    in memory only; None: told without a name): 'Bot: @AwflWaffl your message became a random patch at
     90,12: +10h · @Robloxdudeidfk acorn 127,37 red landed: +3h. Dies Mon 2:12 AM ET if nobody else plays.'
     One person's moves go together ('; '). Each message within `limit` characters (YouTube's 200): when it
     doesn't fit, the shorter wording (chat_item's compact), then up to `most` messages, the last ending with
@@ -658,23 +665,23 @@ def lines_from_log(entries: list[dict], flatline: int, gen_seconds: int, burst: 
 def pinned_status(u: Universe, gen_seconds: int = GEN_SECONDS, stuck_gen: int | None = None,
                   horizon_gens: int | None = None) -> str:
     if u.phase == DIED:
-        return f"{EMOJI[DIED]} DIED at generation {u.died_gen:,}: its universe got stuck in a loop"
+        return f"DIED at generation {u.died_gen:,}: its universe got stuck in a loop"
     if u.phase == FLATLINING:
-        return (f"{EMOJI[FLATLINING]} FLATLINING · this little world is stuck in a loop: it dies in "
+        return (f"FLATLINING · this little world is stuck in a loop: it dies in "
                 f"{coarse_left(u.gens_left() * gen_seconds)} unless a comment breaks it")
     if u.phase == CONTESTED:
         if stuck_gen is not None:
-            return (f"{EMOJI[CONTESTED]} A COMMENT BROKE THE LOOP · this little world now dies in "
+            return (f"A COMMENT BROKE THE LOOP · this little world now dies in "
                     f"{coarse_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)} if nobody comments")
-        return (f"{EMOJI[CONTESTED]} CONTESTED · a comment broke the loop. If it's still changing in "
+        return (f"CONTESTED · a comment broke the loop. If it's still changing in "
                 f"{coarse_left(u.gens_left() * gen_seconds)}, it lives")
     if stuck_gen is not None:
         when = coarse_left((stuck_gen + u.flatline_gens - u.generation) * gen_seconds)
     elif horizon_gens is not None:
         when = f"{(horizon_gens + u.flatline_gens) * gen_seconds // 86400}+ days"
     else:
-        return f"{EMOJI[ALIVE]} ALIVE"
-    return f"{EMOJI[ALIVE]} ALIVE · this little world dies in {when} if nobody comments"
+        return "ALIVE"
+    return f"ALIVE · this little world dies in {when} if nobody comments"
 
 
 DEMO_HOLD = 6  # generations a burst's film holds its first cells, and its last, so the loop reads
@@ -767,7 +774,7 @@ def leaders(scores: dict, k: int = LEADERS, min_gens: int = LEADER_MIN_GENS) -> 
 
 
 def leaderboard(up: list, down: list, names: dict, gen_seconds: int, covers: str = "") -> list[str]:
-    """'🌱 Gave it the most time today (Thu, Day 5): @ann +6d 2h · …' and '⏳ Took the most time …: …',
+    """'Gave it the most time today (Thu, Day 5): @ann +6d 2h · …' and 'Took the most time …: …',
     from leaders(); `covers` says which day (or "(all time)")."""
     def who(a):
         return " ".join((names.get(a) or "").split())[:40] or "someone"
@@ -777,9 +784,9 @@ def leaderboard(up: list, down: list, names: dict, gen_seconds: int, covers: str
         return f"{who(a)} {'+' if g > 0 else '−'}{span[:-3] if span.endswith(' 0h') else span}"
     lines = []
     if up:
-        lines.append(f"🌱 Gave it the most time{' ' + covers if covers else ''}: " + " · ".join(entry(g, a) for g, a in up))
+        lines.append(f"Gave it the most time{' ' + covers if covers else ''}: " + " · ".join(entry(g, a) for g, a in up))
     if down:
-        lines.append(f"⏳ Took the most time{' ' + covers if covers else ''}: " + " · ".join(entry(g, a) for g, a in down))
+        lines.append(f"Took the most time{' ' + covers if covers else ''}: " + " · ".join(entry(g, a) for g, a in down))
     return lines
 
 
@@ -819,14 +826,14 @@ GOAL_DATE = (2027, 1, 1)  # GOAL_2027: "Can it live to see 2027?" (Jan 1, 2027 i
 
 
 def goal_line(now: float, u: Universe) -> str | None:
-    """'🎆 Can we keep it alive until 2027? 21 days to go!' (days by New York's calendar), or None once it is 2027
+    """'Can we keep it alive until 2027? 21 days to go!' (days by New York's calendar), or None once it is 2027
     there or the universe has died."""
     import datetime as dt
     from zoneinfo import ZoneInfo
     days = (dt.date(*GOAL_DATE) - dt.datetime.fromtimestamp(now, ZoneInfo(THUMB_TZ)).date()).days
     if days <= 0 or u.phase == DIED:
         return None
-    return f"🎆 Can we keep it alive until 2027? {days} day{'s' * (days != 1)} to go!"
+    return f"Can we keep it alive until 2027? {days} day{'s' * (days != 1)} to go!"
 
 
 def pinned_text(status: str, recent: list[str], suggest: str | None = None, link: bool = True,
@@ -841,18 +848,20 @@ def pinned_text(status: str, recent: list[str], suggest: str | None = None, link
     move log, and the explanation after them (the same lines, reordered). `goal`: a line
     right under the status (goal_line)."""
     first = f"{status} · updated {stamp}" if stamp else status
+    if not status.startswith("DIED"):
+        first = f"{HOOK}\n{first}"
     if goal:
         first += "\n" + goal
-    act = (f"👉 {paste}" if paste else
-           f"👉 Want to join in? Comment: {suggest} (a quiet corner right now)" if suggest else None)
+    act = (paste if paste else
+           f"Want to join in? Comment: {suggest} (a quiet corner right now)" if suggest else None)
     if act:  # "usually": the replies are capped (replies.REPLY_MAX a day)
-        act += "\n💬 Or just say anything: it lands in the world too. I'll usually reply with what yours did 🤖"
-    watch = f"📺 Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}"
+        act += "\nOr just say anything. A bot will usually reply with what your comment did."
+    watch = f"Watch it live, 24/7, with sound, and see your comment land: {STREAM_URL}"
     intro = INTRO_MAIN if main else INTRO_EXTRA
     so_far = (f" · {counts[0]:,} comment{'s' * (counts[0] != 1)} so far, {counts[1]:,} today"
               if counts and counts[0] else "")  # every one read, including any skipped
     log = [f"Latest moves{so_far} (time it had left: before → after):"]
-    log += [f"• {r}" for r in recent] or ["• none yet. Be the first!"]
+    log += [f"• {r.removeprefix('🫀 ')}" for r in recent] or ["• none yet. Be the first!"]
     if act_first:
         lines = [first] + ([act] if act else []) + [watch, ""] + log + [""]
         if board:

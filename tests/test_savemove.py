@@ -117,7 +117,7 @@ def test_the_status_comment_suggests_the_tested_move_and_searches_only_when_writ
     engine.tick(w, t0 + 60, yt, flags={"save_move"})
     text = yt.updates[-1][1]
     assert len(calls) == 1 and w.save_move["move"]
-    assert f"👉 Want to save it? Comment: {w.save_move['move']} (adds " in text
+    assert f"Want to save it? Comment: {w.save_move['move']} (adds " in text
     assert "and nobody else comments first)" in text and "test a fresh one on the live page" in text
     assert "Want to join in?" not in text and text.rstrip().splitlines()[-1].startswith("Test a move before you post it, or rewind every move")
     for t in range(360, 3000, 300):  # nothing to write: no search
@@ -146,7 +146,7 @@ def test_a_new_shorts_first_status_comment_has_it_too(monkeypatch):
     w = engine.World(u, LAUNCH, key=b"k" * 16, pinned_suggest=render.suggestion(u))
     engine.refresh_forecast(w)
     monkeypatch.setenv("SAVE_MOVE", "on")
-    assert "👉 Want to save it? Comment: " in daily.first_status(w, LAUNCH + 300 * 120)
+    assert "Want to save it? Comment: " in daily.first_status(w, LAUNCH + 300 * 120)
     monkeypatch.delenv("SAVE_MOVE")
     w.save_move = None
     assert "Want to join in? Comment: " in daily.first_status(w, LAUNCH + 300 * 120)

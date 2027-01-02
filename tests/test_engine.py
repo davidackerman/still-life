@@ -209,10 +209,10 @@ def test_owner_status_comment_is_found_and_not_played():
     assert w.pinned_id == "Ugpin"
     assert [e["command"] for e in ev if e["type"] == "injection"] == ["glider 10,10 se"]  # the status comment adds nothing
     cid, text = yt.updates[-1]
-    assert cid == "Ugpin" and text.startswith("🟢 ALIVE · this little world dies in ~")
+    assert cid == "Ugpin" and text.startswith(f"{render.HOOK}\nALIVE · this little world dies in ~")
     assert "The video is the explainer." in text and "• Fri 3:00 AM ET · gen 0: glider 10,10 se" in text
     assert "Want to join in? Comment: " in text and "davidackerman.github.io/still-life" in text
-    assert "📺 Watch it live, 24/7, with sound, and see your comment land: https://www.youtube.com/channel/" in text
+    assert "Watch it live, 24/7, with sound, and see your comment land: https://www.youtube.com/channel/" in text
 
 
 def test_owner_comments_without_the_marker_still_play():
@@ -315,8 +315,8 @@ def test_suggestion_only_changes_when_something_real_changes():
 def test_the_status_comment_says_when_it_was_updated():
     w, yt = world(), PinYT([owner_status()])
     engine.tick(w, LAUNCH, yt)
-    first_line = yt.updates[-1][1].split("\n")[0]
-    assert first_line.endswith(" · updated " + render.clock(LAUNCH, date=False))
+    hook, status = yt.updates[-1][1].split("\n")[:2]
+    assert hook == render.HOOK and status.endswith(" · updated " + render.clock(LAUNCH, date=False))
 
 
 def test_a_save_credits_the_comment_that_broke_the_loop():
@@ -329,7 +329,7 @@ def test_a_save_credits_the_comment_that_broke_the_loop():
     for t in range(63 * 3600, 90 * 3600, 1800):
         engine.tick(w, LAUNCH + t, yt)
     assert w.universe.phase == "ALIVE"
-    assert w.recent[0] == "🫀 gen 2,575: SAVED, thanks to glider 4,20 ne (gen 1,875)"
+    assert w.recent[0] == "gen 2,575: SAVED, thanks to glider 4,20 ne (gen 1,875)"
     assert w.saves == 1 and w.last_title.endswith(" · saved 1× · live title")
     assert w.contest_by is None  # cleared once it is ALIVE again
 
@@ -629,9 +629,9 @@ def test_the_status_comment_names_the_top_savers_and_killers():
                  everyone=[player("y", "u2", "block 5,5", LAUNCH + 30, name="@bob")])
     engine.tick(w, LAUNCH + 600, yt)
     text = yt.updates[-1][1]
-    saver, killer = [ln for ln in text.splitlines() if ln.startswith(("🌱", "⏳"))]
-    assert saver.startswith("🌱 Gave it the most time (all time): @ann +") and saver.endswith(" · someone +3h")  # u3: too little
-    assert killer.startswith("⏳ Took the most time (all time): @bob −8d 8h · someone −3h")  # no whole day counted yet
+    saver, killer = [ln for ln in text.splitlines() if ln.startswith(("Gave it", "Took the"))]
+    assert saver.startswith("Gave it the most time (all time): @ann +") and saver.endswith(" · someone +3h")  # u3: too little
+    assert killer.startswith("Took the most time (all time): @bob −8d 8h · someone −3h")  # no whole day counted yet
     assert LAUNCH in yt.reads  # names it hadn't seen this run: one read of every comment since launch
     assert "@ann" not in str(w.to_state()[0]) and "@bob" not in str(w.to_state()[0])  # names are never stored
 
@@ -656,7 +656,7 @@ def test_the_leaderboard_is_todays_and_says_which_day():
     w.day_scores = {"day": 1, "whole": True, "scores": {keyed("u1"): [300, 1]}, "prev": None}
     yt = NamesYT([owner_status()], everyone=[player("y", "u1", "block 5,5", LAUNCH + 30, name="@ann")])
     engine.tick(w, LAUNCH + 600, yt)
-    assert [ln for ln in yt.updates[-1][1].splitlines() if ln.startswith("🌱")][0].endswith(", Day 1): @ann +10h")
+    assert [ln for ln in yt.updates[-1][1].splitlines() if ln.startswith("Gave it")][0].endswith(", Day 1): @ann +10h")
 
 
 def test_no_leaderboard_until_someone_has_moved_it_an_hour():

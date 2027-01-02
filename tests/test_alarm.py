@@ -90,7 +90,7 @@ def test_the_alarm_fires_once_rewriting_the_newest_status_comments_and_telling_t
     assert any(e["type"] == "display" and e["what"] == "loop_alarm" for e in ev)
     rewritten = [cid for cid, _ in yt.updates[before:]]
     assert rewritten == ["P0", "P3", "P4", "P5", "P6", "P7"]  # the main video's and the newest 5 Shorts', at once
-    assert all(text.startswith("🔴 FLATLINING") for _, text in yt.updates[before:])
+    assert all(text.startswith(f"{render.HOOK}\nFLATLINING") for _, text in yt.updates[before:])
     when = render.when_at(LAUNCH, w.universe.deadline_gen, 120, w.universe.generation)
     assert yt.messages == [f"STUCK in a loop: it dies {when} unless someone types a move. Type anything to break it."]
     assert when.endswith(" ET") and len(yt.messages[0]) <= youtube.CHAT_MESSAGE_MAX
