@@ -59,6 +59,8 @@ BACKOFF_BASE_S = 15 * 60
 BACKOFF_MAX_S = 24 * 3600
 # The loop alarm (LOOP_ALARM): when it gets stuck in a loop, say so at once, everywhere people look
 ALARM_SHORTS = 5  # the newest Shorts whose status comments are rewritten at once (and the main video's)
+OFFER_SHORTS = 2  # the newest Shorts whose suggested move is replaced as soon as it stops helping (and the main video's)
+OFFER_FIXES = 30  # ... at most this many rewrites a day (50 quota units each)
 ALARM_DIP = 300  # the alarm's few writes (at most ~9: ~460 units a loop) may dip this far into the reads' reserve
 
 
@@ -85,6 +87,9 @@ class World:
     pinned_core: str | None = None  # the comment without the suggestion; a change re-picks the suggestion
     pinned_suggest: str | None = None
     save_move: dict | None = None  # the last tested move to paste (savemove.py): game data only
+    # Suggested moves people were shown (savemove.remember): {"shown": [{"move", "key", "until", "at"}], "day", "fixes":
+    # status comments rewritten that day because their suggestion stopped helping}. Game data only.
+    offers: dict = field(default_factory=dict)
     # The loop alarm, once per loop: {"deadline": its deadline_gen, "at", "pinned": status comments still to
     # rewrite, "chat": posted, "title": the main title set, "stream": None | "set" | "none" | "restored"}
     alarm: dict | None = None
@@ -147,6 +152,7 @@ class World:
                         "forecast": self.forecast, "recent": self.recent, "recent_by": self.recent_by, "pinned": self.pinned,
                         "pinned_core": self.pinned_core, "pinned_suggest": self.pinned_suggest,
                         **({"save_move": self.save_move} if self.save_move else {}),
+                        **({"offers": self.offers} if self.offers else {}),
                         **({"alarm": self.alarm} if self.alarm else {}),
                         **({"goal_2027": True} if self.goal_2027 else {}),
                         "contest_by": self.contest_by, "last_thumb_headline": self.last_thumb_headline,
@@ -202,7 +208,7 @@ class World:
             replies=dict(d.get("replies") or {}),
             retire_pending=list(d.get("retire_pending", [])),
             pinned_core=disp.get("pinned_core"), pinned_suggest=disp.get("pinned_suggest"),
-            save_move=disp.get("save_move"), alarm=disp.get("alarm"), goal_2027=bool(disp.get("goal_2027")),
+            save_move=disp.get("save_move"), offers=dict(disp.get("offers") or {}), alarm=disp.get("alarm"), goal_2027=bool(disp.get("goal_2027")),
             contest_by=disp.get("contest_by"), last_thumb_headline=disp.get("last_thumb_headline"),
             saves=disp.get("saves", 0), effects_backfilled=disp.get("effects_backfilled", False),
             migrations=list(disp.get("migrations", [])),
@@ -504,6 +510,34 @@ def _display(world: World, op: str, now: float, call, events: list[dict]) -> boo
     return True
 
 
+def outdated_offers(world: World, extras: list[str], now: float, quota=None) -> set:
+    """The status comments (the main video's and the newest Shorts') whose suggested move no longer adds time,
+    because another move changed the board since it was tested and its deadline hasn't passed: to rewrite now
+    (Jan 1: a viewer pasted a suggestion eight minutes after another comment had landed, and it cost the world a
+    day). Each suggestion is tested once per board; at most OFFER_FIXES rewrites a day."""
+    u, offers = world.universe, world.offers
+    day = replies._day(now)
+    if offers.get("day") != day:
+        offers.update(day=day, fixes=0)
+    if u.phase == DIED:
+        return set()
+    key, out, tested = [u.history_base, u.phase], set(), {}
+    for v in ["0", *reversed(extras[-OFFER_SHORTS:])]:
+        slot = world.pinned.get(v) or {}
+        offer = slot.get("offer")
+        if not offer or offer["until"] <= u.generation:
+            continue
+        if offer["key"] != key and not offer.get("bad"):
+            move = (offer["move"], offer["until"])
+            if move not in tested:
+                tested[move] = savemove.still_helps(u, world.forecast, *move)
+            offer["key"], offer["bad"] = key, not tested[move]  # (a bad one stays so until it is rewritten)
+        room = quota is None or quota.budget - quota.used >= 50 * (len(out) + 1) + replies.REPLY_HEADROOM
+        if offer.get("bad") and room and offers["fixes"] + len(out) < OFFER_FIXES:
+            out.add(v)
+    return out
+
+
 def loop_alarm_writes(world: World, alarm: dict | None, now: float, yt, events: list[dict]) -> None:
     """The loop alarm's message in the live chat (once per loop) and the live stream's title (while it is
     stuck; the usual title again once the loop is broken). Nothing is live: nothing to do."""
@@ -642,10 +676,13 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
                     newcomers.add(q["author"])
                 if eff:
                     credit(world, q["author"], eff)
+            base = u.history_base
             inj_events = u.inject(items)
             if flags & {"reply_comments", "reply_chat"}:  # to tell them what it did (replies.py)
-                for q, ev, eff, first in zip(group, [e for e in inj_events if e["type"] == "injection"], effects, firsts):
-                    replies.note(world, q, ev, eff, first, now, flags, landed_chat)
+                for n, (q, ev, eff, first) in enumerate(
+                        zip(group, [e for e in inj_events if e["type"] == "injection"], effects, firsts)):
+                    # (after another in the same generation: the board had changed)
+                    replies.note(world, q, ev, eff, first, now, flags, landed_chat, base if n == 0 else None)
             for q, ev in zip(group, [e for e in inj_events if e["type"] == "injection"]):
                 who[id(ev)] = ("chat:" if q.get("chat") else "") + q["author"]
                 if ev["changed"]:
@@ -749,10 +786,14 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     newest, second = extras[-1:], extras[-2:-1]
     rush = set(alarm["pinned"]) if alarm else set()  # the loop alarm's: now, whatever their pace or views
 
+    # A suggestion that another move has spoiled: rewritten now, whatever its comment's pace (and its views)
+    mend = outdated_offers(world, extras, now, getattr(yt, "quota", None)) if (
+        "save_move" in flags and hasattr(yt, "update_comment")) else set()
+
     def due(v, slot):
         gap = (PINNED_MIN_INTERVAL_S if v == "0" or v in newest else PINNED_EXTRA_MIN_INTERVAL_S if v in second
                else PINNED_OLD_EXTRA_MIN_INTERVAL_S)
-        return force_pinned or v in rush or slot.get("at") is None or now - slot["at"] >= gap
+        return force_pinned or v in rush or v in mend or slot.get("at") is None or now - slot["at"] >= gap
     # What the status comments would say, before any names: where that hasn't
     # changed since a comment was written, there is nothing to rewrite there, and
     # no names to look up (that read of every comment and the chat costs ~10 units).
@@ -787,7 +828,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         return v == "0" and (slot.get("at") is None or bool(PINNED_RESTAMP_S) and now - slot["at"] >= PINNED_RESTAMP_S)
 
     def changed(v, slot):
-        return force_pinned or stale(v, slot) or slot.get("basis") != basis
+        return force_pinned or v in mend or stale(v, slot) or slot.get("basis") != basis
 
     # Only where people have watched since the comment was last written: one read of
     # every video's view count (1 unit, at most every VIEWS_EVERY_S). Unknown counts count as watched.
@@ -806,7 +847,7 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
     def watched(v, slot):
         n = views.get(v)
         more = 1 if v == "0" else PINNED_SHORT_NEW_VIEWS
-        return n is None or slot.get("at") is None or force_pinned or v in rush or n >= slot.get("views", -1) + more
+        return n is None or slot.get("at") is None or force_pinned or v in rush or v in mend or n >= slot.get("views", -1) + more
 
     def wanted_now(v, slot):
         return due(v, slot) and changed(v, slot) and watched(v, slot) and writable(v)
@@ -847,6 +888,11 @@ def tick(world: World, now: float, yt, thumb_path: str | None = None, force_thum
         kw = {"headroom": -ALARM_DIP} if v in rush else {}
         if _display(world, op, now, lambda: yt.update_comment(slot["id"], stamped, **kw), events):
             slot["text"], slot["at"], slot["basis"] = text, now, basis
+            slot.pop("offer", None)
+            if paste:
+                slot["offer"] = savemove.remember(world.offers, world.save_move, now)
+            if v in mend:
+                world.offers["fixes"] += 1
             if v in rush:
                 alarm["pinned"].remove(v)
             if v in views:  # the views it had when written: the next rewrite waits for more

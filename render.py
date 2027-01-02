@@ -399,10 +399,11 @@ def fate_line(u: Universe, forecast: dict | None, launch_time: float, gen_second
 
 
 REPLY_MARK = "🤖"  # every reply and chat summary starts with it; the bot never reads its own replies as moves
-# A few wordings, picked by the comment (so the replies don't all read the same: spam filters). No links.
-REPLY_TEMPLATES = ("{mark} {move} landed {when}: {effect}. {fate}",
-                   "{mark} Your {move} hit the board {when}: {effect}. {fate}",
-                   "{mark} Thanks for playing! {move} landed {when}: {effect}. {fate}")
+# How a reply to a returning player ends, picked by the comment (so they don't all read the same: spam filters)
+REPLY_AGAIN = ("Comment again to try to save it.", "Got another move? Comment it.", "Comment again and see what happens.")
+# Said when the move was one the bot itself suggested and it cost time (replies.note's rec["suggested"])
+REPLY_SORRY = {"board": "I suggested that one, but the board changed before yours landed. Sorry!",
+               "timing": "I suggested that one, but the timing didn't work out. Sorry!"}
 
 
 def reply_links(gen: int) -> str:
@@ -412,11 +413,16 @@ def reply_links(gen: int) -> str:
     return f"Watch it live: {STREAM_URL} · Replay your move, or test your next one: {LIVE_ADDRESS}/?gen={gen}"
 
 
-def reply_text(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int = 0) -> str:
-    """The reply under a comment whose move landed (`rec`: replies.note's record). Only the move as the
-    board read it, never the comment's own words: a message without a command is 'a random patch at x,y'.
-    It ends with where to see it: the live stream, and a replay of the moment it landed."""
-    return f"{_reply_body(rec, fate, launch_time, gen_seconds, flatline, variant)}\n{reply_links(rec['gen'])}"
+def reply_text(rec: dict, u: Universe, forecast: dict | None, launch_time: float, gen_seconds: int = GEN_SECONDS,
+               horizon: int = 30000, variant: int = 0) -> str:
+    """The reply under a returning player's comment whose move landed (`rec`: replies.note's record), in plain words
+    (Jan 1: "WHAT", answered a viewer to "−1d 1h (3d 6h → 2d 4h left)"): what it did, an apology if the bot had
+    suggested it and it cost time, and when the world dies now. Never the comment's own words. It ends with where
+    to see it: the live stream, and a replay of the moment it landed."""
+    sorry = REPLY_SORRY.get(rec.get("suggested")) if rec["changed"] and rec.get("eff") and effect_gain(rec["eff"]) < 0 else None
+    now, again = _fate_now(u, forecast or {}, launch_time, gen_seconds, horizon, REPLY_AGAIN[variant % len(REPLY_AGAIN)])
+    body = " ".join(t for t in (REPLY_MARK, _did(rec, gen_seconds), sorry, now, again) if t)
+    return f"{body}\n{reply_links(rec['gen'])}"
 
 
 def long_span(secs: float) -> str:
@@ -429,50 +435,82 @@ def long_span(secs: float) -> str:
     return n(h, "hour") if h else n(m, "minute")
 
 
+def _shape(rec: dict) -> str | None:
+    """The pattern a move named ("glider"), or None (a random patch: the comment named none)."""
+    shape = rec["command"].split(" ", 1)[0]
+    return shape if shape in ("glider", *commands.SHAPES) or shape in life.PATTERNS else None
+
+
+def _verdict(rec: dict, gen_seconds: int) -> str | None:
+    """What a move did to the time left: 'gave the world 1 day 3 hours more 🎉', 'cost the world 14 hours 😬',
+    '' (no change), or None when that isn't known."""
+    eff = rec.get("eff")
+    gain = effect_gain(eff) if eff else 0
+    known = eff and eff["before"] is not None and eff["after"] is not None  # else there is no exact difference
+    span = long_span(abs(gain) * gen_seconds)
+    if gain > 0:
+        return f"gave the world {span + ' more' if known else 'a lot more time'} 🎉"
+    if gain < 0:
+        return f"cost the world {span if known else 'a lot of time'} 😬"
+    return "" if known else None
+
+
+def _did(rec: dict, gen_seconds: int) -> str:
+    """What a returning player's move did, in a sentence: 'Your glider cost the world 1 day 1 hour 😬'."""
+    shape, k = _shape(rec), rec.get("killed", 0)
+    tint = f"{color} " if (color := _paint(rec)) else ""
+    mine = f"Your {tint}{shape}" if shape and not rec.get("erase") else "Your comment"
+    if not rec["changed"]:
+        if rec.get("erase"):
+            return "Your comment landed, but there was nothing alive there to erase."
+        return f"{mine} landed, but it didn't change anything this time."
+    verdict = _verdict(rec, gen_seconds)
+    what, it = ((f"{mine} erased {k} cell{'s' * (k != 1)}", "that") if rec.get("erase") else
+                (mine, None) if shape else (f"{mine} added a few {tint}cells", "they"))
+    if verdict:
+        return f"{what}, and {it} {verdict}" if it else f"{what} {verdict}"
+    if verdict is None:
+        return f"{what}." if it else f"{what} landed."
+    return f"{what if it else what + ' landed'}, but {it or 'it'} didn't change how long the world has left."
+
+
+def _fate_now(u: Universe, f: dict, launch_time: float, gen_seconds: int, horizon: int, again: str) -> tuple[str, str]:
+    """(where the world stands now, what to do next), for a reply; `again` is the usual next step."""
+    when = lambda gen: when_at(launch_time, gen, gen_seconds, u.generation)  # noqa: E731
+    if u.phase == DIED:
+        return "The world has died since.", ""
+    if u.phase == FLATLINING:
+        return f"It's stuck repeating itself now, and dies {when(u.deadline_gen)} unless a comment breaks the loop.", again
+    if u.phase == CONTESTED and f.get("death_gen") is None:
+        return (f"It was stuck repeating itself, but it's free for now: it lives if it's still changing {when(u.deadline_gen)}.",
+                "Comment again to try to help it.")
+    if u.phase != CONTESTED and f.get("stuck_gen") is None:
+        days = (horizon + u.flatline_gens) * gen_seconds // 86400
+        return f"If nobody else comments, it lives at least {days} more days.", "Comment again to change that."
+    end = f["death_gen"] if u.phase == CONTESTED else f["stuck_gen"] + u.flatline_gens
+    return f"It now dies {when(end)} unless another comment changes that.", again
+
+
 def first_reply(rec: dict, u: Universe, forecast: dict | None, launch_time: float,
                 gen_seconds: int = GEN_SECONDS, horizon: int = 30000) -> str:
     """The reply to someone's very first move (Dec 22: "What", answered a viewer to the detailed one). They may not
     know there is a game, so it says what this is, what their comment did and what to do next: no coordinates,
     no before → after, no links. Like reply_text, never the comment's own words."""
-    eff, f = rec.get("eff"), forecast or {}
     if not rec["changed"]:
         did = "landed in a live world that runs on YouTube comments! This time it didn't change anything there."
     else:
-        shape = rec["command"].split(" ", 1)[0]
         if rec.get("erase"):
             k = rec.get("killed", 0)
             what, it = f"It erased {k} cell{'s' * (k != 1)}", "that"
-        elif shape in ("glider", *commands.SHAPES) or shape in life.PATTERNS:
-            what, it = f"It added your {shape}", "that"
+        elif _shape(rec):
+            what, it = f"It added your {_shape(rec)}", "that"
         else:
             what, it = "It added a few cells", "they"
-        gain = effect_gain(eff) if eff else 0
-        known = eff and eff["before"] is not None and eff["after"] is not None  # else there is no exact difference
-        span = long_span(abs(gain) * gen_seconds)
-        if gain > 0:
-            what += f", and {it} gave the world {span + ' more' if known else 'a lot more time'} 🎉"
-        elif gain < 0:
-            what += f", and {it} cost the world {span if known else 'a lot of time'} 😬"
-        elif known:
-            what += f", but {it} didn't change how long the world has left."
-        else:
-            what += "."
+        verdict = _verdict(rec, gen_seconds)
+        what += (f", and {it} {verdict}" if verdict else "." if verdict is None else
+                 f", but {it} didn't change how long the world has left.")
         did = f"just changed a live world that runs on YouTube comments! {what}"
-    when = lambda gen: when_at(launch_time, gen, gen_seconds, u.generation)  # noqa: E731
-    again = "Comment again to try to save it."
-    if u.phase == DIED:
-        now, again = "The world has died since.", ""
-    elif u.phase == FLATLINING:
-        now = f"It's stuck repeating itself now, and dies {when(u.deadline_gen)} unless a comment breaks the loop."
-    elif u.phase == CONTESTED and f.get("death_gen") is None:
-        now = f"It was stuck repeating itself, but it's free for now: it lives if it's still changing {when(u.deadline_gen)}."
-        again = "Comment again to try to help it."
-    elif u.phase != CONTESTED and f.get("stuck_gen") is None:
-        days = (horizon + u.flatline_gens) * gen_seconds // 86400
-        now, again = f"If nobody else comments, it lives at least {days} more days.", "Comment again to change that."
-    else:
-        end = f["death_gen"] if u.phase == CONTESTED else f["stuck_gen"] + u.flatline_gens
-        now = f"It now dies {when(end)} unless another comment changes that."
+    now, again = _fate_now(u, forecast or {}, launch_time, gen_seconds, horizon, "Comment again to try to save it.")
     return f"{REPLY_MARK} Your comment {did} {now} {again}".rstrip()
 
 
@@ -486,32 +524,17 @@ def ask_reply(fate: str, paste: str | None) -> str:
             f"say anything, or test a move first on the live page: {LIVE_ADDRESS}").replace("  ", " ")
 
 
+def _paint(rec: dict) -> str | None:
+    """A move's paint: the record's color, or the color word its move ends with, as render.move_text writes it."""
+    return rec.get("color") or next((c for c in commands.COLORS if rec.get("move", "").endswith(" " + c)), None)
+
+
 def patch_words(rec: dict) -> str:
     """A random patch as the replies tell it: 'random patch at 45,35', 'blue random patch at 45,35'
-    (its paint: the record's color, or the color word its move ends with, as render.move_text writes it)."""
+    (its paint: _paint)."""
     where = rec["command"].rsplit(" ", 1)[-1]
-    color = rec.get("color") or next((c for c in commands.COLORS if rec.get("move", "").endswith(" " + c)), None)
+    color = _paint(rec)
     return f"{color + ' ' if color else ''}random patch at {where}"
-
-
-def _reply_body(rec: dict, fate: str, launch_time: float, gen_seconds: int, flatline: int, variant: int) -> str:
-    when = _at(launch_time, rec["gen"], gen_seconds, "%a %I:%M %p ET")
-    eff = rec.get("eff")
-    if rec["command"].startswith("random"):
-        patch = patch_words(rec)
-        if not rec["changed"]:
-            return f"{REPLY_MARK} Your comment became a {patch}, landed {when}, but didn't change the board. {fate}"
-        return (f"{REPLY_MARK} Your comment became a {patch}, landed {when}: "
-                f"{effect_words(eff, True, flatline, gen_seconds, long=True)}. {fate}")
-    if not rec["changed"]:
-        nothing = "there was nothing alive there to erase" if rec.get("erase") else "didn't change the board"
-        return f"{REPLY_MARK} {rec['move']} landed {when}, but {nothing}. {fate}"
-    effect = effect_words(eff, True, flatline, gen_seconds, long=True)
-    if rec.get("erase"):
-        k = rec.get("killed", 0)
-        effect = f"erased {k} cell{'s' * (k != 1)}, {effect}"
-    t = REPLY_TEMPLATES[variant % len(REPLY_TEMPLATES)]
-    return t.format(mark=REPLY_MARK, move=rec["move"], when=when, effect=effect, fate=fate)
 
 
 _HANDLE_RE = re.compile(r"[\w.\-]{3,30}")  # a YouTube handle: 3-30 letters, digits, _ - . (any script)

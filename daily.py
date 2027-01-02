@@ -211,6 +211,8 @@ def first_status(world, now: float) -> str:
             if not savemove.fresh(world.save_move, u, now):
                 world.save_move = savemove.search(u, f, now)
             paste = savemove.line(world.save_move, u, now, world.launch_time, G)
+            if paste:
+                savemove.remember(world.offers, world.save_move, now)
         return render.pinned_text(status, recent, world.pinned_suggest, link, main=False,
                                   stamp=render.clock(now, date=False),
                                   counts=engine.comment_counts(world, u.generation), paste=paste,

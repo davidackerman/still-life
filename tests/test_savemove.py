@@ -150,3 +150,92 @@ def test_a_new_shorts_first_status_comment_has_it_too(monkeypatch):
     monkeypatch.delenv("SAVE_MOVE")
     w.save_move = None
     assert "Want to join in? Comment: " in daily.first_status(w, LAUNCH + 300 * 120)
+
+
+def status_on(cid, video):
+    return Comment(cid, "UCowner", "2027-01-15T08:00:00Z", "Latest changes to the universe will appear here",
+                   by_owner=True, video=video)
+
+
+def suggesting(monkeypatch):
+    """A world whose status comments have just been written with a tested move, and its player's comments."""
+    monkeypatch.setattr(savemove, "CANDIDATE_GENS", 3000)
+    u = acorn()
+    u.advance_to(300)
+    w, t0 = engine.World(u, LAUNCH, key=b"k" * 16), LAUNCH + 300 * 120
+    yt = PinYT([status_on("Ugmain", 0), status_on("Ugshort", 1)])
+    engine.tick(w, t0 + 60, yt, flags={"save_move"})
+    assert len(yt.updates) == 2
+    return w, t0, yt
+
+
+def lands(yt, t, text="block 5,5"):
+    import datetime as dt
+    at = dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    yt.comments.append(Comment(f"c{t}", f"u{t}", at, text))
+
+
+def test_a_suggestion_another_move_spoiled_is_replaced_at_once(monkeypatch):
+    w, t0, yt = suggesting(monkeypatch)
+    old = w.save_move["move"]
+    assert w.pinned["0"]["offer"]["move"] == old and w.offers["shown"][-1]["move"] == old
+    w = engine.World.from_state(*w.to_state(), w.key)  # kept between runs
+    tests = []
+    monkeypatch.setattr(savemove, "still_helps", lambda u, f, move, until: tests.append(move) or False)
+    engine.tick(w, t0 + 300, yt, flags={"save_move"})
+    assert not tests and len(yt.updates) == 2  # the same board: nothing to test again
+    lands(yt, t0 + 400)
+    engine.tick(w, t0 + 600, yt, flags={"save_move"})  # 9 minutes after the last write: well within the hour
+    assert tests == [old] and [cid for cid, _ in yt.updates[2:]] == ["Ugmain", "Ugshort"]
+    new = w.save_move["move"]  # (None: nothing tried is sure to help now, so the quiet corner instead)
+    assert all((f"Comment: {new} (adds" in text) if new else "Want to join in?" in text for _, text in yt.updates[2:])
+    assert w.offers["fixes"] == 2 and not any((s.get("offer") or {}).get("bad") for s in w.pinned.values())
+    engine.tick(w, t0 + 900, yt, flags={"save_move"})
+    assert len(yt.updates) == 4  # once
+
+
+def test_a_suggestion_that_still_helps_waits_its_turn(monkeypatch):
+    w, t0, yt = suggesting(monkeypatch)
+    tests = []
+    monkeypatch.setattr(savemove, "still_helps", lambda *a: tests.append(1) or True)
+    lands(yt, t0 + 400)
+    for t in (600, 900, 1200):
+        engine.tick(w, t0 + t, yt, flags={"save_move"})
+    assert len(tests) == 1 and len(yt.updates) == 2  # tested once for the new board; the comments keep their pace
+
+
+def test_spoiled_suggestions_are_replaced_within_limits(monkeypatch):
+    w, t0, yt = suggesting(monkeypatch)
+    monkeypatch.setattr(savemove, "still_helps", lambda *a: False)
+    lands(yt, t0 + 400)
+    w.offers.update(day=engine.replies._day(t0 + 600), fixes=engine.OFFER_FIXES)
+    engine.tick(w, t0 + 600, yt, flags={"save_move"})
+    assert len(yt.updates) == 2  # the day's are used up
+    quota = type("Q", (), {"budget": 1000, "used": 1000 - engine.replies.REPLY_HEADROOM - 60})()
+    w.offers["fixes"] = 0
+    assert len(engine.outdated_offers(w, ["1"], t0 + 600, quota)) == 1  # room for one
+    w.pinned["0"]["offer"]["until"] = w.pinned["1"]["offer"]["until"] = w.universe.generation
+    assert engine.outdated_offers(w, ["1"], t0 + 600) == set()  # past its deadline: it no longer claims anything
+
+
+def test_still_helps_measures_as_the_search_did():
+    u = acorn()
+    u.advance_to(300)
+    f = {"key": [u.history_base, u.phase], "stuck_gen": u.forecast_stuck(30000)}
+    rec = savemove.search(u, f, LAUNCH)
+    assert savemove.still_helps(u, f, rec["move"], rec["gen"] + 30)
+    assert u.generation == 300  # (worked on copies)
+    still = Universe(life.mask(life.place(life.PATTERNS["block"], 0, 0)), flatline_gens())
+    assert not savemove.still_helps(still, None, "block 0,0", 30)  # already there: it adds nothing
+
+
+def test_which_moves_were_suggested_and_why_one_failed():
+    offers, sm = {}, {"move": "glider 65,38 sw", "key": [300, ALIVE], "gen": 310, "offsets": [2, 15, 30]}
+    assert savemove.remember(offers, sm, LAUNCH) == {"move": "glider 65,38 sw", "key": [300, ALIVE], "until": 340}
+    assert savemove.suggested(offers, "glider 65,38 sw", 300, LAUNCH + 60) == "timing"
+    assert savemove.suggested(offers, "glider 65,38 sw", 320, LAUNCH + 60) == "board"
+    assert savemove.suggested(offers, "glider 65,38 sw", None, LAUNCH + 60) == "board"
+    assert savemove.suggested(offers, "glider 1,1 se", 300, LAUNCH + 60) is None
+    assert savemove.suggested(offers, "glider 65,38 sw", 300, LAUNCH + savemove.SHOWN_KEEP_S) is None
+    savemove.remember(offers, {**sm, "move": "acorn 1,1"}, LAUNCH + savemove.SHOWN_KEEP_S)
+    assert [o["move"] for o in offers["shown"]] == ["acorn 1,1"]  # old ones are let go

@@ -70,7 +70,7 @@ class ReplyYT:
 
 
 def played_before(monkeypatch):
-    """Every player counts as a regular: they get the detailed reply, not first_reply."""
+    """Every player counts as a regular: they get the returning player's reply, not first_reply."""
     note = replies.note
     monkeypatch.setattr(replies, "note", lambda w, q, ev, eff, first, *a: note(w, q, ev, eff, False, *a))
 
@@ -86,7 +86,9 @@ def test_a_first_move_gets_a_plain_reply_that_explains_the_game():
     assert sum("your glider" in t for _, t, _ in yt.replies) == 1
     yt.comments.append(player("c3", "u2", "glider 20,20 se", LAUNCH + 700))
     engine.tick(w, LAUNCH + 900, yt, flags=ON)
-    assert "glider 20,20 se" in yt.replies[-1][1] and " → " in yt.replies[-1][1]  # from then on, the details
+    last = yt.replies[-1][1]  # from then on, shorter, with where to see it; still plain words
+    assert last.startswith(f"{render.REPLY_MARK} Your glider ") and "→" not in last and "runs on YouTube" not in last
+    assert f"Watch it live: {render.STREAM_URL}" in last
 
 
 def test_first_reply_wording():
@@ -132,9 +134,9 @@ def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did(monkeypat
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(cid, text, headroom)] = yt.replies
     assert cid == "Ugx-raw-id" and headroom == replies.REPLY_HEADROOM
-    assert text.startswith(render.REPLY_MARK + " ") and "glider 64,71 nw" in text and "Fri 3:00 AM ET" in text
-    assert " → " in text and "left)" in text  # its effect: before → after
-    assert "If nobody else comments, it now dies " in text
+    assert text.startswith(render.REPLY_MARK + " Your glider ") and "the world " in text
+    assert " → " not in text and "−" not in text and "64,71" not in text  # words, not figures
+    assert "It now dies " in text and " unless another comment changes that." in text
     # where to see it: the live stream, and the live page opened at the generation the move landed in
     assert text.endswith(f"\nWatch it live: {render.STREAM_URL} · Replay your move, or test your next one: {render.LIVE_ADDRESS}/?gen=0")
     engine.tick(w, LAUNCH + 900, yt, flags=ON)
@@ -149,18 +151,65 @@ def test_free_text_is_never_quoted_and_says_it_became_a_random_patch(monkeypatch
     w, yt = world(), ReplyYT([player("c1", "u1", "my secret words")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
-    assert text.startswith(f"{render.REPLY_MARK} Your comment became a random patch at ")
+    assert text.startswith(f"{render.REPLY_MARK} Your comment added a few cells, ")
     assert "secret" not in text and "words" not in text
 
 
 def test_a_move_that_changed_nothing_says_so():
     rec = {"gen": 30, "command": "block 1,1", "move": "block 1,1", "changed": False}
-    text = render.reply_text(rec, "If nobody else comments, it now dies Wed 9:40 PM ET.", LAUNCH, 120, 720)
-    assert text == (f"{render.REPLY_MARK} block 1,1 landed Fri 4:00 AM ET, but didn't change the board. "
-                    "If nobody else comments, it now dies Wed 9:40 PM ET.\n"
+    u = world().universe
+    u.generation, fc = 100, {"stuck_gen": 1190}
+    dies = render.when_at(LAUNCH, 1190 + u.flatline_gens, 120, 100)
+    text = render.reply_text(rec, u, fc, LAUNCH, 120)
+    assert text == (f"{render.REPLY_MARK} Your block landed, but it didn't change anything this time. "
+                    f"It now dies {dies} unless another comment changes that. Comment again to try to save it.\n"
                     f"Watch it live: {render.STREAM_URL} · Replay your move, or test your next one: {render.LIVE_ADDRESS}/?gen=30")
     eraser = {**rec, "command": "block 1,1", "move": "block 1,1 black", "erase": True, "killed": 0}
-    assert "nothing alive there to erase" in render.reply_text(eraser, "", LAUNCH, 120, 720)
+    assert "nothing alive there to erase" in render.reply_text(eraser, u, fc, LAUNCH, 120)
+
+
+def test_a_returning_players_reply_wording():
+    u = world().universe
+    u.generation, fc = 100, {"stuck_gen": 1190}
+    eff = {"gen": 100, "before": 2000, "after": 2000 - 25 * 30, "horizon": 30000}
+    rec = {"gen": 100, "command": "glider 65,38 sw", "move": "glider 65,38 sw", "changed": True, "eff": eff}
+
+    def say(variant=0, rec=rec, **e):
+        return render.reply_text({**rec, "eff": {**eff, **e}}, u, fc, LAUNCH, 120, variant=variant).split("\n")[0]
+    dies = render.when_at(LAUNCH, 1190 + u.flatline_gens, 120, 100)
+    assert say() == (f"🤖 Your glider cost the world 1 day 1 hour 😬 It now dies {dies} unless another comment changes that. "
+                     "Comment again to try to save it.")
+    assert len({say(v) for v in range(3)}) == 3  # they don't all end the same
+    assert "Your glider gave the world 1 day more 🎉 It now" in say(after=2720)
+    assert "Your glider landed, but it didn't change how long the world has left. It now" in say(after=2000)
+    assert "Your glider gave the world a lot more time 🎉" in say(after=None)
+    assert "Your glider landed. It now" in say(before=None, after=None)
+    free = {**rec, "command": "random 5x5 at 3,4", "move": "random 5x5 at 3,4"}
+    assert "Your comment added a few cells, and they cost the world 1 day 1 hour 😬" in say(rec=free)
+    assert "Your comment added a few cells, but they didn't change how long" in say(rec=free, after=2000)
+    assert "Your pink glider cost" in say(rec={**rec, "color": "pink"})
+    eraser = {**rec, "erase": True, "killed": 3}
+    assert "Your comment erased 3 cells, and that cost the world 1 day 1 hour 😬" in say(rec=eraser)
+    for why, words in render.REPLY_SORRY.items():  # the bot's own suggestion: an apology only if it cost time
+        assert f"1 day 1 hour 😬 {words} It now dies" in say(rec={**rec, "suggested": why})
+        assert "Sorry" not in say(rec={**rec, "suggested": why}, after=2720)
+        assert "Sorry" not in say(rec={**rec, "suggested": why}, after=2000)
+
+
+def test_a_suggested_move_that_cost_time_is_owned_up_to(monkeypatch):
+    played_before(monkeypatch)
+    cost = lambda u, items, known=False: [  # noqa: E731 - every move costs 10 hours
+        {"type": "effect", "gen": u.generation, "before": 3000, "after": 2700, "horizon": 30000} for _ in items]
+    monkeypatch.setattr(engine, "comment_effects", cost)
+    for earlier, why in ((False, "timing"), (True, "board")):
+        w, yt = world(), ReplyYT()
+        w.offers["shown"] = [{"move": "glider 64,71 nw", "key": [w.universe.history_base, "ALIVE"], "until": 30, "at": LAUNCH}]
+        if earlier:
+            yt.comments.append(player("c0", "u0", "block 5,5", LAUNCH + 130))
+        yt.comments += [player("c1", "u1", "glider 64,71 nw", LAUNCH + 400), player("c2", "u2", "glider 20,20 se", LAUNCH + 700)]
+        engine.tick(w, LAUNCH + 900, yt, flags=ON)
+        by = {cid: text for cid, text, _ in yt.replies}
+        assert render.REPLY_SORRY[why] in by["c1"] and "Sorry" not in by["c2"]
 
 
 def test_owner_and_status_comments_never_get_a_reply():
@@ -177,7 +226,7 @@ def test_the_bots_own_reply_is_never_read_back_as_a_move(monkeypatch):
     w, yt = world(), ReplyYT([player("c1", "u1", "glider 64,71 nw")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
-    assert "glider 64,71" in text  # it names a move, so it must be filtered, not parsed
+    assert "Your glider" in text  # it names a pattern, so it must be filtered, not parsed
     back = player("c1.bot1", "UCowner", text, LAUNCH + 610, owner=True, reply=True)
     assert engine.is_bot_reply(back)
     yt.comments.append(back)
@@ -448,7 +497,7 @@ def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat(monkeypatch)
                  chat=[player("chat:m1", "UCv1", "12 7 pink", video=youtube.CHAT, name="@vw1")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
-    assert text.startswith(f"{render.REPLY_MARK} Your comment became a blue random patch at 45,35, landed ")
+    assert text.startswith(f"{render.REPLY_MARK} Your comment added a few blue cells, ")
     [msg] = yt.messages
     assert msg.startswith(f"{render.REPLY_MARK} @vw1 your message became a pink random patch at 12,7: ")
     rec = {"command": "random 5x5 at 45,35", "move": "random 5x5 at 45,35 blue", "changed": True,

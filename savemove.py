@@ -5,8 +5,8 @@ tries candidates instead (gliders, acorns and rpents in the quiet corners and ne
 with the real injection and the real forecast, and suggests the one that gives the universe the most
 time if nobody else comments: "Want to save it? Comment this to give it more time: glider 88,12 se (adds about 2-3 days if
 it lands within the hour and nobody else comments; tested Fri 3:14 PM ET, and it depends on when it
-lands)". The future of a Game of Life board turns on single cells, so the best few are tested again
-landing later in the hour, and the line claims only what held at every landing time tested. If no
+lands)". The future of a Game of Life board turns on single cells, so the best are tested again landing at
+every other generation of the hour, and the line claims only what held at all of them. If no
 candidate adds time at all of them, the status comments keep the quiet-corner suggestion.
 
 CPU: one forecast is ~45 us a generation here (an i9-7900X; GitHub's runners are about as fast to 1.5x
@@ -29,8 +29,9 @@ import render
 from universe import ALIVE, DIED, FLATLINING, Universe
 
 CANDIDATES = 48  # moves tried at the first landing time
-OFFSETS = (2, 15, 30)  # landing times tested, in generations from now: ~4 minutes, 30 minutes, an hour
-TOP = 4  # the best few are tested again at the later landing times
+# Landing times tested, in generations from now: every one of the next hour (three of them until Jan 1, 2027: a move
+# that added 18 hours or more at all three cost time at 7 of the 30).
+OFFSETS = tuple(range(1, 31))
 CANDIDATE_GENS = 15000  # how far each candidate's forecast looks (~21 days): beyond it, "at least"
 BUDGET_S = 25.0  # wall-clock seconds for one search (the run's limit is 45 s on a GitHub runner)
 REUSE_S = 10 * 60  # a search is reused for status comments written this soon after it, on the same board
@@ -99,11 +100,10 @@ def search(u: Universe, forecast: dict | None, now: float, budget_s: float | Non
         b.advance_to(u.generation + off)
         if b.phase == DIED:
             break
-        f = forecast or {}
-        if b.phase == ALIVE and u.phase == ALIVE and f.get("key") == key and "stuck_gen" in f:
-            stuck = f["stuck_gen"]  # the same future: no comment in between
-        else:
-            stuck = _stuck(b, horizon)
+        if off == OFFSETS[0]:  # (the same future for all of them: no comment in between)
+            f = forecast or {}
+            known = b.phase == ALIVE and u.phase == ALIVE and f.get("key") == key and "stuck_gen" in f
+            stuck = f["stuck_gen"] if known else _stuck(b, horizon)
         bases.append((off, b, *_end(stuck, b.generation, horizon)))
     if not bases:
         return rec
@@ -124,8 +124,8 @@ def search(u: Universe, forecast: dict | None, now: float, budget_s: float | Non
         tried.append((g, c, text))
     rec["tried"] = len(tried)
     best = None
-    for g0, c0, text in sorted(tried, key=lambda t: -t[0])[:TOP]:
-        if g0 <= 0:
+    for g0, c0, text in sorted(tried, key=lambda t: -t[0]):  # most fail within a few landing times: cheap to rule out
+        if g0 <= (min(best[0]) if best else 0):  # its worst can't beat the best one's
             break
         gains, capped = [g0], c0
         for k in range(1, len(bases)):
@@ -133,6 +133,9 @@ def search(u: Universe, forecast: dict | None, now: float, budget_s: float | Non
                 gains = None  # not tested at every landing time: no claim
                 break
             g, c = gain(text, k)
+            if g <= (min(best[0]) if best else 0):  # it fails, or can't beat the best one
+                gains = None
+                break
             gains.append(g)
             capped = capped or c
         if gains and min(gains) > 0 and (best is None or min(gains) > min(best[0])):
@@ -146,6 +149,48 @@ def search(u: Universe, forecast: dict | None, now: float, budget_s: float | Non
 def fresh(sm: dict | None, u: Universe, now: float) -> bool:
     """A search for this board and phase, recent enough to show again (else search again)."""
     return bool(sm) and sm.get("key") == [u.history_base, u.phase] and now - sm["at"] < REUSE_S
+
+
+SHOWN_KEEP_S = 24 * 3600  # how long a suggestion is remembered (a status comment can stay up for hours)
+
+
+def remember(offers: dict, sm: dict, now: float) -> dict:
+    """A suggested move was just shown to people: keep it in `offers["shown"]` (game data only), for the reply if
+    someone plays it and it costs time. Returns what a status comment showing it keeps (engine.outdated_offers)."""
+    offer = {"move": sm["move"], "key": list(sm["key"]), "until": sm["gen"] + max(sm.get("offsets") or OFFSETS)}
+    offers["shown"] = [o for o in offers.get("shown") or [] if now - o["at"] < SHOWN_KEEP_S and o["move"] != sm["move"]]
+    offers["shown"].append({**offer, "at": now})
+    return offer
+
+
+def suggested(offers: dict, command: str, base: int, now: float) -> str | None:
+    """Was this move one the bot suggested lately? "board": yes, and another move had changed the board since it was
+    tested; "timing": yes, on the board it was tested on; None: no. `base`: the board's history_base as it landed."""
+    for o in reversed(offers.get("shown") or []):
+        if o["move"] == command and now - o["at"] < SHOWN_KEEP_S:
+            return "timing" if o["key"][0] == base else "board"
+    return None
+
+
+def still_helps(u: Universe, forecast: dict | None, move: str, until: int) -> bool:
+    """Does `move` still add time on the board as it is now, whenever it lands by generation `until` (the deadline it
+    was shown with)? As search measures it, on copies."""
+    last = max(OFFSETS[0], until - u.generation)
+    cmd = commands.parse("save-move", move, u.grid.shape)
+    key, f = [u.history_base, u.phase], forecast or {}
+    known = u.phase == ALIVE and f.get("key") == key and "stuck_gen" in f
+    stuck = f["stuck_gen"] if known else _stuck(u, CANDIDATE_GENS)
+    for off in range(OFFSETS[0], last + 1):
+        b = copy.deepcopy(u)
+        b.advance_to(u.generation + off)
+        if b.phase == DIED:
+            return False
+        before, _ = _end(stuck, b.generation, CANDIDATE_GENS)
+        b.inject([{"command": cmd.desc, "cells": [list(c) for c in cmd.cells]}])
+        after, _ = _end(_stuck(b, CANDIDATE_GENS), b.generation, CANDIDATE_GENS)
+        if after <= before:
+            return False
+    return True
 
 
 def _about(secs: float) -> tuple[float, str]:

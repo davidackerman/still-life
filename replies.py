@@ -1,8 +1,8 @@
 """Telling players what their move did: a reply under each comment whose move landed, and one summary
 message in the live chat for the chat's moves (REPLIES: off | comments | chat | on, a repository variable).
 
-Shorts get ~1K views, but few viewers comment a move. A reply ("glider 40,20 landed Fri 3:14 PM ET:
-+1d 6h ...") notifies the commenter and shows everyone else that a comment really plays.
+Shorts get ~1K views, but few viewers comment a move. A reply ("Your glider gave the world 1 day 6 hours
+more ...") notifies the commenter and shows everyone else that a comment really plays.
 
 Both are writes (50 quota units each), so they are capped and come last: at most REPLY_MAX comment
 replies a day (people who never played before first, then the biggest change to its lifespan; a few kept
@@ -14,7 +14,7 @@ The chat summary addresses each mover by @handle, posted in the same run their m
 the handles are in memory: they are never stored (state/ is public) and never logged.
 
 Never a reply to the channel's own comments or its status comments, and never the comment's own
-words: only the move as the board read it ("Your comment became a random patch at 56,3"). What was
+words: only what the board made of it ("Your comment added a few cells, and they ..."). What was
 replied to is kept as keyed ids only (admission.py's data policy), so nothing is ever replied to twice.
 """
 
@@ -60,15 +60,20 @@ def state(world, now: float) -> dict:
     return r
 
 
-def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, flags, chat_out: list | None = None) -> None:
+def note(world, q: dict, ev: dict, eff: dict | None, first: bool, now: float, flags, chat_out: list | None = None,
+         base: int | None = None) -> None:
     """Remember a move that just landed (the queued move `q`, its injection event and effect): a comment's
     for a reply later this run or on a later one (game data and keyed ids only, in world.replies); a chat
-    move's for this run's chat summary only (`chat_out`, in memory)."""
+    move's for this run's chat summary only (`chat_out`, in memory). `base`: the board's history_base just before
+    it landed, to tell if it was a move the bot suggested, and whether the board had changed since."""
     chat = bool(q.get("chat"))
     if ("reply_chat" if chat else "reply_comments") not in flags:
         return
+    import savemove
     r = state(world, now)
+    tip = savemove.suggested(world.offers, ev["command"], base, now) if not ev.get("erase") else None
     rec = {"gen": ev["gen"], "command": ev["command"], "move": render.move_text(ev), "changed": bool(ev["changed"]),
+           **({"suggested": tip} if tip else {}),
            **({"color": ev["color"]} if ev.get("color") else {}),
            "at": now, **({"erase": True, "killed": ev.get("killed", 0)} if ev.get("erase") else {}),
            **({"eff": {k: eff[k] for k in ("gen", "before", "after", "horizon")}} if eff else {})}
@@ -148,8 +153,6 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
     ready = [p for p in r["pending"] if p["comment"] in found and p["comment"] not in r["done"]]
     ready.sort(key=lambda p: (not p["first"], -_gain(p), p["gen"]))
     import engine
-    fate = render.fate_line(world.universe, world.forecast, world.launch_time, world.gen_seconds,
-                            engine.FORECAST_GENS)
     for p in ready:
         if posted >= REPLY_PER_RUN or r["comments"] >= REPLY_MAX:
             break
@@ -162,8 +165,8 @@ def post_replies(world, yt, comments: list, now: float, events: list[dict], key:
             text = render.first_reply(p, world.universe, world.forecast, world.launch_time, world.gen_seconds,
                                       engine.FORECAST_GENS)
         else:
-            text = render.reply_text(p, fate, world.launch_time, world.gen_seconds, world.universe.flatline_gens,
-                                     variant=int(p["comment"][:8], 16))
+            text = render.reply_text(p, world.universe, world.forecast, world.launch_time, world.gen_seconds,
+                                     engine.FORECAST_GENS, variant=int(p["comment"][:8], 16))
         new = {}
         out = _post(world, "reply_comment", now, lambda: new.setdefault(
             "id", yt.reply_to_comment(found[p["comment"]].id, text, headroom=REPLY_HEADROOM)), events)
@@ -216,6 +219,8 @@ def _answer_asks(world, yt, r: dict, found: dict, now: float, events: list[dict]
             r["authors"][a["author"]] = r["authors"].get(a["author"], 0) + 1
             if new.get("id"):
                 world.admission.seen[admission.keyed(key, "comment", new["id"])] = now
+            if paste:
+                savemove.remember(world.offers, sm, now)
             events.append({"type": "display", "what": "ask_reply", "suggested": bool(paste)})
     r["asks"] = [a for a in r["asks"] if a["comment"] not in r["done"]]
     return posted
@@ -252,6 +257,8 @@ def answer_chat_asks(world, yt, asked: list[dict], comments: list, now: float, e
     if out != "ok" or not sent.get("id"):
         return 0
     r["chat"] += 1
+    if sm and sm.get("move"):
+        savemove.remember(world.offers, sm, now)
     events.append({"type": "display", "what": "chat_ask", "asks": len(asked), "suggested": bool(sm and sm.get("move"))})
     return 1
 
