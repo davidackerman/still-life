@@ -268,8 +268,8 @@ PHASE_WORDS = {
     "deadline": "died",
 }
 # The status comments' first line: many viewers don't know that a comment does anything here, or what
-HOOK = ("Your comment does something here: it adds living cells to a tiny simulated world that's running live. "
-        "They can help it live longer or kill it sooner. Type anything!")
+HOOK = ("Your comment does something here: it drops dots into a tiny world that's running live. "
+        "They can keep it going longer or end it sooner. Type anything!")
 
 
 def coarse_left(secs: float) -> str:
@@ -449,34 +449,32 @@ def _a(words: str) -> str:
     return f"{'an' if words[0] in 'aeiou' else 'a'} {words}"
 
 
-def _verdict(rec: dict, gen_seconds: int, it: str = "it") -> str | None:
-    """What a move did to the time left: 'gave it 1 day 3 hours more to live.', 'cost it 14 hours of life.',
-    '' (no change), or None when that isn't known."""
+def _verdict(rec: dict, gen_seconds: int) -> str | None:
+    """What a move did to the time left: 'set off a chain reaction that keeps the world going 14 hours longer.',
+    '... that ends the world 1 day 1 hour sooner.', '' (no change), or None when that isn't known."""
     eff = rec.get("eff")
     gain = effect_gain(eff) if eff else 0
     known = eff and eff["before"] is not None and eff["after"] is not None  # else there is no exact difference
-    span = long_span(abs(gain) * gen_seconds)
+    span = long_span(abs(gain) * gen_seconds) if known else "a lot"
     if gain > 0:
-        return f"gave {it} {span + ' more' if known else 'a lot more time'} to live."
+        return f"set off a chain reaction that keeps the world going {span} longer."
     if gain < 0:
-        return f"cost {it} {span if known else 'a lot of time'}{' of life' if known else ''}."
+        return f"set off a chain reaction that ends the world {span} sooner."
     return "" if known else None
 
 
 def _did(rec: dict, gen_seconds: int) -> str:
-    """What a returning player's move did, in a sentence: 'Your comment added a glider to the live world, and that cost it 1 day 1 hour of life.'."""
-    shape, k = _shape(rec), rec.get("killed", 0)
-    tint = f"{color} " if (color := _paint(rec)) else ""
+    """What a returning player's move did: 'Your comment dropped a glider into the live world. That set off a chain
+    reaction that ends the world 1 day 1 hour sooner.'. "Dots": what cells look like, whatever the stream's look."""
     if not rec["changed"]:
         return ("Your comment landed in the live world, but " +
-                ("there was nothing alive there to erase." if rec.get("erase") else "it didn't change anything this time."))
+                ("there were no dots there to erase." if rec.get("erase") else "it didn't change anything this time."))
+    shape, k, tint = _shape(rec), rec.get("killed", 0), f"{color} " if (color := _paint(rec)) else ""
+    what = (f"erased {k} dot{'s' * (k != 1)} in" if rec.get("erase") else
+            f"dropped {_a(tint + shape) if shape else f'a few {tint}dots'} into")
     verdict = _verdict(rec, gen_seconds)
-    what, it = ((f"erased {k} living cell{'s' * (k != 1)} in", "that") if rec.get("erase") else
-                (f"added {_a(tint + shape)} to", "that") if shape else (f"added a few {tint}cells to", "they"))
-    what = f"Your comment {what} the live world"
-    if verdict:
-        return f"{what}, and {it} {verdict}"
-    return f"{what}." if verdict is None else f"{what}, but {it} didn't change how long it has left."
+    return f"Your comment {what} the live world" + (
+        f". That {verdict}" if verdict else "." if verdict is None else ", but that didn't change how long it will last.")
 
 
 def _fate_now(u: Universe, f: dict, launch_time: float, gen_seconds: int, horizon: int, again: str) -> tuple[str, str]:
@@ -502,23 +500,19 @@ def first_reply(rec: dict, u: Universe, forecast: dict | None, launch_time: floa
     know there is a game, so it says what this is, what their comment did and what to do next: no coordinates,
     no before → after, no links. Like reply_text, never the comment's own words."""
     if not rec["changed"]:
-        did = ("Your comment landed in a tiny simulated world that YouTube comments change, but it didn't change anything there "
-               "this time.")
+        did = "Your comment landed in a tiny world that's running live on this channel, but it didn't change anything this time."
     else:
-        if rec.get("erase"):
-            k = rec.get("killed", 0)
-            what, it = f"erased {k} living cell{'s' * (k != 1)}", "that"
-        elif _shape(rec):
-            what, it = f"added {_a(_shape(rec))}, made of living cells", "that"
-        else:
-            what, it = "added a few living cells", "they"
-        verdict = _verdict(rec, gen_seconds, "the world")
-        what += (f", and {it} {verdict}" if verdict else "." if verdict is None else
-                 f", but {it} didn't change how long the world has left.")
-        did = ("Your comment just did something! This channel runs a tiny simulated world, live, and YouTube comments change it. "
-               f"Yours {what}")
-    now, again = _fate_now(u, forecast or {}, launch_time, gen_seconds, horizon, "Comment again to try to save it.")
-    return f"{REPLY_MARK} {did} {now} {again}".rstrip()
+        shape, k = _shape(rec), rec.get("killed", 0)
+        what = (f"erased {k} dot{'s' * (k != 1)} in" if rec.get("erase") else
+                f"dropped {_a(shape) + ' (a pattern of dots)' if shape else 'a few dots'} into")
+        it, verdict = "that" if rec.get("erase") else "yours", _verdict(rec, gen_seconds)
+        did = (f"Your comment just {what} a tiny world that's running live on this channel. "
+               "Dots spread, move or die depending on the dots around them" +
+               (f", and {it} {verdict}" if verdict else "." if verdict is None else
+                f", but this time {it} didn't change how long the world will last."))
+    now, again = _fate_now(u, forecast or {}, launch_time, gen_seconds, horizon, "Comment again to drop more dots.")
+    watch = "Tap our name to watch it live." if again else ""  # (links in a Short's comments can't be tapped)
+    return " ".join(t for t in (REPLY_MARK, did, now, watch, again) if t)
 
 
 def ask_reply(fate: str, paste: str | None) -> str:
@@ -756,8 +750,8 @@ def suggestion(u: Universe) -> str:
 # universe is the thumbnail (and the live page).
 INTRO_MAIN = ("The video is the explainer. The universe itself lives in this video's thumbnail, on the 24/7 "
               "live stream and on the live page (links at the bottom), and the title counts down to its death. "
-              "Every comment adds cells (up to 3 moves per person every 2 minutes; replies count too).")
-INTRO_EXTRA = ("This Short is a replay, but its world is alive right now: every comment here adds cells to the live universe "
+              "Every comment drops dots into it (up to 3 moves per person every 2 minutes; replies count too).")
+INTRO_EXTRA = ("This Short is a replay, but its world is alive right now: every comment here drops dots into the live world "
                "within minutes (up to 3 moves per person every 2 minutes; replies count too). Watch your move land on the 24/7 live "
                "stream, the linked video's thumbnail or the live page below. If nobody comments, it dies.")
 

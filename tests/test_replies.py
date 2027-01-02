@@ -80,14 +80,15 @@ def test_a_first_move_gets_a_plain_reply_that_explains_the_game():
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     assert len(yt.replies) == 2
     for _, text, _ in yt.replies:
-        assert text.startswith(f"{render.REPLY_MARK} Your comment just did something! This channel runs a tiny simulated world, live, and YouTube comments change it. Yours added ")
+        assert text.startswith(f"{render.REPLY_MARK} Your comment just dropped a")
+        assert "a tiny world that's running live on this channel. Dots spread, move or die depending on the dots around them" in text and "Tap our name to watch it live." in text
         assert "secret" not in text and "64,71" not in text and "http" not in text and "→" not in text
-        assert "It now dies " in text and text.endswith("Comment again to try to save it.")
-    assert sum("a glider, made of living cells" in t for _, t, _ in yt.replies) == 1
+        assert "It now dies " in text and text.endswith("Comment again to drop more dots.")
+    assert sum("just dropped a glider (a pattern of dots) into" in t for _, t, _ in yt.replies) == 1
     yt.comments.append(player("c3", "u2", "glider 20,20 se", LAUNCH + 700))
     engine.tick(w, LAUNCH + 900, yt, flags=ON)
     last = yt.replies[-1][1]  # from then on, shorter, with where to see it; still plain words
-    assert last.startswith(f"{render.REPLY_MARK} Your comment added a glider to the live world") and "→" not in last and "This channel" not in last
+    assert last.startswith(f"{render.REPLY_MARK} Your comment dropped a glider into the live world") and "→" not in last and "this channel" not in last
     assert f"Watch it live: {render.STREAM_URL}" in last
 
 
@@ -101,21 +102,21 @@ def test_first_reply_wording():
     def say(rec=rec, fc=fc, **eff):
         return render.first_reply({**rec, "eff": {**rec["eff"], **eff}}, u, fc, LAUNCH, 120)
     dies = render.when_at(LAUNCH, 1190 + u.flatline_gens, 120, 100)
-    assert say() == ("Bot: Your comment just did something! This channel runs a tiny simulated world, live, and YouTube comments change it. Yours added a few living cells, and "
-                     f"they cost the world 1 day 3 hours of life. It now dies {dies} unless another comment changes that. "
-                     "Comment again to try to save it.")
-    assert "and they gave the world 1 day more to live. It now" in say(after=2720)
-    assert "but they didn't change how long the world has left. It now" in say(after=2000)
-    assert "gave the world a lot more time to live." in say(after=None)
-    assert "cost the world a lot of time." in say(before=None)
+    assert say() == ("Bot: Your comment just dropped a few dots into a tiny world that's running live on this channel. Dots spread, move or die depending on the dots around them, and "
+                     f"yours set off a chain reaction that ends the world 1 day 3 hours sooner. It now dies {dies} unless another comment changes that. "
+                     "Tap our name to watch it live. Comment again to drop more dots.")
+    assert "and yours set off a chain reaction that keeps the world going 1 day longer. It now" in say(after=2720)
+    assert "but this time yours didn't change how long the world will last. It now" in say(after=2000)
+    assert "keeps the world going a lot longer." in say(after=None)
+    assert "ends the world a lot sooner." in say(before=None)
     both = say(before=None, after=None, fc={"stuck_gen": None})
-    assert "Yours added a few living cells. If nobody else comments, it lives at least 42 more days. Comment again to change that." in both
+    assert "the dots around them. If nobody else comments, it lives at least 42 more days. Tap our name to watch it live. Comment again to change that." in both
     eraser = {**rec, "command": "block 1,1", "erase": True, "killed": 1}
-    assert "Yours erased 1 living cell, and that cost the world 1 day 3 hours of life." in say(eraser)
-    assert "Yours added a snowflake, made of living cells, and that cost" in say({**rec, "command": "snowflake 9,9"})
+    assert "just erased 1 dot in a tiny world" in say(eraser) and "and that set off a chain reaction that ends the world 1 day 3 hours sooner." in say(eraser)
+    assert "just dropped a snowflake (a pattern of dots) into" in say({**rec, "command": "snowflake 9,9"})
     assert say({**rec, "changed": False}).startswith(
-        "Bot: Your comment landed in a tiny simulated world that YouTube comments change, but it didn't change anything there this time. It now dies")
-    assert "Yours added an acorn, made" in say({**rec, "command": "acorn 9,9"})
+        "Bot: Your comment landed in a tiny world that's running live on this channel, but it didn't change anything this time. It now dies")
+    assert "just dropped an acorn (a" in say({**rec, "command": "acorn 9,9"})
     u.phase, u.deadline_gen = "FLATLINING", 500
     assert "It's stuck repeating itself now, and dies " in say()
     u.phase = "CONTESTED"
@@ -136,7 +137,7 @@ def test_a_comment_whose_move_landed_gets_one_reply_saying_what_it_did(monkeypat
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(cid, text, headroom)] = yt.replies
     assert cid == "Ugx-raw-id" and headroom == replies.REPLY_HEADROOM
-    assert text.startswith(render.REPLY_MARK + " Your comment added a glider to the live world, ")
+    assert text.startswith(render.REPLY_MARK + " Your comment dropped a glider into the live world")
     assert " → " not in text and "−" not in text and "64,71" not in text  # words, not figures
     assert "It now dies " in text and " unless another comment changes that." in text
     # where to see it: the live stream, and the live page opened at the generation the move landed in
@@ -153,7 +154,7 @@ def test_free_text_is_never_quoted_and_says_it_became_a_random_patch(monkeypatch
     w, yt = world(), ReplyYT([player("c1", "u1", "my secret words")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
-    assert text.startswith(f"{render.REPLY_MARK} Your comment added a few cells to the live world, ")
+    assert text.startswith(f"{render.REPLY_MARK} Your comment dropped a few dots into the live world")
     assert "secret" not in text and "words" not in text
 
 
@@ -167,7 +168,7 @@ def test_a_move_that_changed_nothing_says_so():
                     f"It now dies {dies} unless another comment changes that. Comment again to try to save it.\n"
                     f"Watch it live: {render.STREAM_URL} · Replay your move, or test your next one: {render.LIVE_ADDRESS}/?gen=30")
     eraser = {**rec, "command": "block 1,1", "move": "block 1,1 black", "erase": True, "killed": 0}
-    assert "nothing alive there to erase" in render.reply_text(eraser, u, fc, LAUNCH, 120)
+    assert "no dots there to erase" in render.reply_text(eraser, u, fc, LAUNCH, 120)
 
 
 def test_a_returning_players_reply_wording():
@@ -179,21 +180,21 @@ def test_a_returning_players_reply_wording():
     def say(variant=0, rec=rec, **e):
         return render.reply_text({**rec, "eff": {**eff, **e}}, u, fc, LAUNCH, 120, variant=variant).split("\n")[0]
     dies = render.when_at(LAUNCH, 1190 + u.flatline_gens, 120, 100)
-    assert say() == (f"Bot: Your comment added a glider to the live world, and that cost it 1 day 1 hour of life. It now dies {dies} unless another comment changes that. "
+    assert say() == (f"Bot: Your comment dropped a glider into the live world. That set off a chain reaction that ends the world 1 day 1 hour sooner. It now dies {dies} unless another comment changes that. "
                      "Comment again to try to save it.")
     assert len({say(v) for v in range(3)}) == 3  # they don't all end the same
-    assert "a glider to the live world, and that gave it 1 day more to live. It now" in say(after=2720)
-    assert "a glider to the live world, but that didn't change how long it has left. It now" in say(after=2000)
-    assert "that gave it a lot more time to live." in say(after=None)
-    assert "a glider to the live world. It now" in say(before=None, after=None)
+    assert "a glider into the live world. That set off a chain reaction that keeps the world going 1 day longer. It now" in say(after=2720)
+    assert "a glider into the live world, but that didn't change how long it will last. It now" in say(after=2000)
+    assert "keeps the world going a lot longer." in say(after=None)
+    assert "a glider into the live world. It now" in say(before=None, after=None)
     free = {**rec, "command": "random 5x5 at 3,4", "move": "random 5x5 at 3,4"}
-    assert "Your comment added a few cells to the live world, and they cost it 1 day 1 hour of life." in say(rec=free)
-    assert "Your comment added a few cells to the live world, but they didn't change how long" in say(rec=free, after=2000)
-    assert "Your comment added a pink glider to the live world, and that cost" in say(rec={**rec, "color": "pink"})
+    assert "Your comment dropped a few dots into the live world. That set off a chain reaction that ends the world 1 day 1 hour sooner." in say(rec=free)
+    assert "Your comment dropped a few dots into the live world, but that didn't change how long" in say(rec=free, after=2000)
+    assert "Your comment dropped a pink glider into the live world. That set off" in say(rec={**rec, "color": "pink"})
     eraser = {**rec, "erase": True, "killed": 3}
-    assert "Your comment erased 3 living cells in the live world, and that cost it 1 day 1 hour of life." in say(rec=eraser)
+    assert "Your comment erased 3 dots in the live world. That set off a chain reaction that ends the world 1 day 1 hour sooner." in say(rec=eraser)
     for why, words in render.REPLY_SORRY.items():  # the bot's own suggestion: an apology only if it cost time
-        assert f"1 day 1 hour of life. {words} It now dies" in say(rec={**rec, "suggested": why})
+        assert f"1 day 1 hour sooner. {words} It now dies" in say(rec={**rec, "suggested": why})
         assert "Sorry" not in say(rec={**rec, "suggested": why}, after=2720)
         assert "Sorry" not in say(rec={**rec, "suggested": why}, after=2000)
 
@@ -500,7 +501,7 @@ def test_a_place_and_a_color_read_naturally_in_replies_and_the_chat(monkeypatch)
                  chat=[player("chat:m1", "UCv1", "12 7 pink", video=youtube.CHAT, name="@vw1")])
     engine.tick(w, LAUNCH + 600, yt, flags=ON)
     [(_, text, _)] = yt.replies
-    assert text.startswith(f"{render.REPLY_MARK} Your comment added a few blue cells to the live world, ")
+    assert text.startswith(f"{render.REPLY_MARK} Your comment dropped a few blue dots into the live world")
     [msg] = yt.messages
     assert msg.startswith(f"{render.REPLY_MARK} @vw1 your message became a pink random patch at 12,7: ")
     rec = {"command": "random 5x5 at 45,35", "move": "random 5x5 at 45,35 blue", "changed": True,
